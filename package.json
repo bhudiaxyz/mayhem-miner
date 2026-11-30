@@ -1,7 +1,7 @@
 {
     "name": "mayhem-miner",
     "version": "1.0.0",
-    "description": "Single-screen cavern platformer: grab every crystal before the air runs out, then reach the portal.",
+    "description": "A browser clone of the classic Manic Miner: grab every crystal before the air runs out, then reach the portal.",
     "license": "MIT",
     "private": true,
     "type": "module",
