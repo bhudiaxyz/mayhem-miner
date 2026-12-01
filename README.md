@@ -1,6 +1,6 @@
 # Mayhem Miner
 
-A browser clone of the classic Manic Miner: grab every crystal before the air runs out, then reach the portal.
+A browser-based variant of the classic Manic Miner: grab every crystal before the air runs out, then reach the portal.
 
 The game is a homage to the early-1980s single-screen platformers, chiefly Matthew Smith's _Manic Miner_ (ZX Spectrum, 1983) and its later Commodore Amiga releases. Their richer colour and music suggested the copper-bar backdrops and chiptune soundtrack here. The caverns, characters, art, sound and code are all original.
 
