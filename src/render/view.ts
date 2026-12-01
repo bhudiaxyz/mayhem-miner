@@ -248,9 +248,25 @@ export class View {
         const dist = Math.max(needH / 2 / tan, needW / 2 / (tan * aspect));
         this.camBase.set(W / 2, H / 2 + dist * 0.06, dist);
         this.camLook.set(W / 2, H / 2 - 0.1, 0);
+        // The camera sits a little above the cavern looking down, which lifts the picture a few
+        // pixels. Measure the projected cavern (front and back faces) from the base pose, then
+        // shift the image (a view offset: no change of perspective) so it is centred exactly.
+        this.camera.clearViewOffset();
+        this.camera.position.copy(this.camBase);
+        this.camera.lookAt(this.camLook);
+        this.camera.updateMatrixWorld();
+        let lo = Infinity,
+            hi = -Infinity;
+        const v = new THREE.Vector3();
+        for (const y of [0, H])
+            for (const z of [-DEPTH / 2, DEPTH / 2]) {
+                const ndc = v.set(W / 2, y, z).project(this.camera).y;
+                lo = Math.min(lo, ndc);
+                hi = Math.max(hi, ndc);
+            }
+        this.camera.setViewOffset(w, h, 0, (-(lo + hi) / 2) * (h / 2), w, h);
         this.camera.position.copy(this.camBase).add(this.camDrift);
         this.camera.lookAt(this.camLook);
-        this.camera.updateProjectionMatrix();
     }
 
     /** A soft dark patch, lying flat on whatever is below; opacity is lower where shadow maps exist. */
