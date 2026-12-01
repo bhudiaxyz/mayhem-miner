@@ -24,7 +24,7 @@
  *     moves into each dialog.
  *   - Names and labels go in through textContent or an escaper; nothing is injected raw.
  *
- * See also: main.ts (flow), index.html, styles.css; DESIGN.md "10. UI, menus and progress".
+ * See also: main.ts (flow), index.html, styles.css; CONTRIBUTING.md "10. UI, menus and progress".
  */
 import { BAND, bandName } from "../core/difficulty";
 import { CREATURES } from "../render/characters";
@@ -165,8 +165,8 @@ export const HOWTO = `
   <li><b>Collect every crystal.</b> They flash. The count is in the bottom bar.</li>
   <li><b>Watch your air.</b> It drains all the time; run out and you lose a life. What's left at the portal becomes bonus points.</li>
   <li><b>Reach the portal.</b> It lights up once the last crystal is taken. Walk into it.</li>
-  <li><b>Jumps are committed.</b> Choose your direction before you leave the ground. You can jump up through ledges, but not through rock.</li>
-  <li><b>Don't fall too far.</b> Six blocks is the most you'll survive.</li>
+  <li><b>Jumps are committed.</b> Choose your direction before you leave the ground. Every creature's ledge has room to jump clean over it. Climb by jumping up through ledges and steps (not rock).</li>
+  <li><b>Don't fall too far.</b> Eleven blocks is the most you'll survive: dropping one level is safe, two is not.</li>
   <li><b>Mind the cavern.</b> Crumbling ledges give way, conveyors carry you, spikes and guardians kill, and levers open doors.</li>
 </ol>`;
 
@@ -224,7 +224,7 @@ export function howToBody(controls: string) {
         carousel(
             "hazards",
             "Obstacles &amp; dangers",
-            "Falls longer than six blocks are fatal, measured from the top of your jump. Air drains all the time: when the torch gutters, hurry."
+            "Falls longer than eleven blocks are fatal, measured from the top of your jump. Air drains all the time: when the torch gutters, hurry."
         ),
         carousel(
             "cast",

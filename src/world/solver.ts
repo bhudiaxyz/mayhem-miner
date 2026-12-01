@@ -24,9 +24,9 @@
  *   - Grounded states are normalised (no jump index, direction or apex), which keeps the state
  *     count to tens of thousands and a full solve to a few tens of milliseconds.
  *
- * See also: core/physics.ts, world/generate.ts, scripts/check.ts; DESIGN.md "6. Solver".
+ * See also: core/physics.ts, world/generate.ts, scripts/check.ts; CONTRIBUTING.md "6. Solver".
  */
-import { stepBody, hitsCell, inPortal, touching, type Body, type Input } from "../core/physics";
+import { JUMP, stepBody, hitsCell, inPortal, touching, type Body, type Input } from "../core/physics";
 import type { Cavern } from "./caverns";
 
 const INPUTS: Input[] = [
@@ -53,11 +53,16 @@ export function solve(cv: Cavern): Solution {
     return out;
 }
 
+// Packing widths: y and apex < 256 px (H ≤ 32 rows), jump index ≤ JUMP.length. The product
+// stays far below 2^53, so keys are exact.
+const PX = 256,
+    TS = JUMP.length + 1;
+
 function key(b: Body) {
     const g = b.mode === "ground";
-    let k = (b.x * 128 + b.y) * 3 + MODES.indexOf(b.mode);
-    k = (k * 25 + (g ? 0 : b.t)) * 3 + (g ? 1 : b.dir + 1);
-    return k * 128 + (g ? 0 : b.apex);
+    let k = (b.x * PX + b.y) * 3 + MODES.indexOf(b.mode);
+    k = (k * TS + (g ? 0 : b.t)) * 3 + (g ? 1 : b.dir + 1);
+    return k * PX + (g ? 0 : b.apex);
 }
 
 function search(cv: Cavern, tiles: string[], out: Solution) {

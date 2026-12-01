@@ -7,7 +7,7 @@
  *
  * Operations
  *   - new View(host, tier): renderer (ACES tone mapping, sRGB), a fixed perspective camera
- *     framed to the 32 × 16 cavern plus HUD margins, hemisphere + key light (+ shadows on high
+ *     framed to the 44 × 24 cavern plus HUD margins, hemisphere + key light (+ shadows on high
  *     tiers), the miner's helmet lamp (a halo point light plus the torch spotlight aimed from the
  *     voxel lens), shared pixel-art textures, and the composer
  *     (RenderPass → UnrealBloomPass → OutputPass) on a HalfFloat multisampled target.
@@ -35,7 +35,7 @@
  *   - A restart (death) keeps the same cavern object, so nothing is rebuilt; per-frame state
  *     (wear, doors, crystals) is all read from the Game.
  *
- * See also: core/game.ts, core/palette.ts, fx/effects.ts, render/tier.ts; DESIGN.md "9. Rendering".
+ * See also: core/game.ts, core/palette.ts, fx/effects.ts, render/tier.ts; CONTRIBUTING.md "9. Rendering".
  */
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
@@ -164,14 +164,14 @@ export class View {
 
         this.scene.background = new THREE.Color(COLORS.ui.bg);
         this.scene.add(this.hemi);
-        this.key.position.set(10, 24, 22);
-        this.key.target.position.set(16, 8, 0);
+        this.key.position.set(W / 2 - 6, H / 2 + 16, 22);
+        this.key.target.position.set(W / 2, H / 2, 0);
         if (ts.shadowMap) {
             this.key.castShadow = true;
             this.key.shadow.mapSize.set(ts.shadowMap, ts.shadowMap);
             const c = this.key.shadow.camera;
-            c.left = c.bottom = -20;
-            c.right = c.top = 20;
+            c.left = c.bottom = -(W / 2 + 4);
+            c.right = c.top = W / 2 + 4;
             c.near = 5;
             c.far = 70;
             this.key.shadow.bias = -0.0005;
@@ -372,11 +372,16 @@ export class View {
             m.visible = !g.got[i];
             if (!m.visible) return;
             m.rotation.y = t * 2 + i;
+            // A slow, out-of-phase tilt on the other two axes: each gem tumbles a little in 3D.
+            if (!REDUCED_MOTION) {
+                m.rotation.x = Math.sin(t * 1.3 + i * 2.1) * 0.28;
+                m.rotation.z = Math.sin(t * 0.9 + i * 1.3) * 0.22;
+            }
             m.position.y = (m.userData.y as number) + Math.sin(t * 3 + i) * 0.06;
             const cyc = COLORS.crystalCycle;
-            (m.material as THREE.MeshBasicMaterial).color.copy(
-                hdr(cyc[(Math.floor(t * 8) + i) % cyc.length], CRYSTAL_GLOW)
-            );
+            const mat = m.material as THREE.MeshStandardMaterial;
+            mat.color.copy(hdr(cyc[(Math.floor(t * 8) + i) % cyc.length], CRYSTAL_GLOW));
+            mat.emissive.copy(mat.color).multiplyScalar(0.8);
         });
         for (const l of this.levers) l.children[1].rotation.z = g.doorsOpen ? -0.6 : 0.6;
         const p = this.portal;
@@ -678,7 +683,13 @@ export class View {
         this.crystals = cv.crystals.map(([c, r]) => {
             const m = new THREE.Mesh(
                 new THREE.OctahedronGeometry(0.3 * SPRITE),
-                new THREE.MeshBasicMaterial({ toneMapped: false })
+                // Faceted and lit, glowing through emissive: the tumble reads as a turning gem.
+                new THREE.MeshStandardMaterial({
+                    flatShading: true,
+                    roughness: 0.25,
+                    metalness: 0.1,
+                    toneMapped: false,
+                })
             );
             m.scale.y = 1.35;
             m.userData.y = H - r - 0.5;

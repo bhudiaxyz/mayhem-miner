@@ -23,7 +23,7 @@
  *     drew by changing the palette every scan line. Here they are a canvas gradient on the back wall.
  *   - Crystal colours cycle through CRYSTAL_CYCLE, which is what makes them "flash".
  *
- * See also: render/view.ts, styles.css; DESIGN.md "11. Palette and themes".
+ * See also: render/view.ts, styles.css; CONTRIBUTING.md "11. Palette and themes".
  */
 import * as THREE from "three";
 import { rng } from "./random";

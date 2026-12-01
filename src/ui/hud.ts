@@ -12,7 +12,7 @@
  * Highlights
  *   - The air bar turns red and blinks under 20%.
  *
- * See also: main.ts, index.html (#hud), styles.css; DESIGN.md "10. UI, menus and progress".
+ * See also: main.ts, index.html (#hud), styles.css; CONTRIBUTING.md "10. UI, menus and progress".
  */
 import type { Game } from "../core/game";
 

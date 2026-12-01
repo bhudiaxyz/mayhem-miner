@@ -23,10 +23,11 @@
  *   - No allocation per frame: buffers are written element-wise.
  *   - Colours are HDR (above 1), so sparks cross the bloom threshold.
  *
- * See also: render/view.ts (owner), main.ts (event → burst); DESIGN.md "9. Rendering".
+ * See also: render/view.ts (owner), main.ts (event → burst); CONTRIBUTING.md "9. Rendering".
  */
 import * as THREE from "three";
 import type { MoteKind } from "../core/palette";
+import { H, W } from "../world/caverns";
 
 /** Per mote kind: speed range (world units/s, + is up), sideways wobble, brightness. */
 const MOTE: Record<MoteKind, { vy: [number, number]; vx: number; wobble: number; k: number }> = {
@@ -39,9 +40,9 @@ const MOTE: Record<MoteKind, { vy: [number, number]; vx: number; wobble: number;
 };
 /** Cavern interior bounds for wrapping motes (inside the border rock). */
 const MX0 = 1,
-    MX1 = 31,
+    MX1 = W - 1,
     MY0 = 1,
-    MY1 = 15;
+    MY1 = H - 1;
 
 /** Halos alive at once, cubes per halo (both rings), and seconds each lasts. */
 const HALOS = 4;

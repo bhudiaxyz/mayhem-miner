@@ -32,7 +32,7 @@ The game is a homage to the early-1980s single-screen platformers, chiefly Matth
 
 Choose the jump direction before you take off: once you're in the air the arc is fixed.
 
-Setup, architecture and all technical detail are in [DESIGN.md](DESIGN.md).
+Setup, architecture and all technical detail are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

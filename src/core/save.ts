@@ -15,7 +15,7 @@
  *   - Every read and write is try / caught (private mode, quota): progress is nice to have,
  *     never a reason to crash.
  *
- * See also: main.ts (menu, game over); DESIGN.md "10. UI, menus and progress".
+ * See also: main.ts (menu, game over); CONTRIBUTING.md "10. UI, menus and progress".
  */
 const KEY = "mm-save";
 

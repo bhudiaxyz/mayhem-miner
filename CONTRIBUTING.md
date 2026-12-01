@@ -122,8 +122,8 @@ The split keeps the logic checkable without a browser, and lets the title screen
 
 ### 4.1 Grid and coordinates
 
-- A cavern is **32 × 16 cells**; a cell is **8 game pixels**, so the playfield is 256 × 128 px. All game positions are integer pixels with **y growing downwards** (row 0 is the top), matching the ASCII maps.
-- Row 0 is a solid ceiling, row 15 a solid floor, and columns 0 and 31 solid walls. The parser adds all four; authors draw only the inner **30 × 14**.
+- A cavern is **44 × 24 cells**; a cell is **8 game pixels**, so the playfield is 352 × 192 px. All game positions are integer pixels with **y growing downwards** (row 0 is the top), matching the ASCII maps.
+- Row 0 is a solid ceiling, row 23 a solid floor, and columns 0 and 43 solid walls. The parser adds all four; authors draw only the inner **42 × 22**.
 - `tiles` is a 512-character row-major string, `tiles[r * 32 + c]`. `Game` copies it into a mutable `string[]` so ledges can crumble and doors can open.
 - The miner and walking guardians are **1 cell wide and 2 tall** (8 × 16 px). A position `(x, y)` is the top-left pixel of that box.
 
@@ -148,7 +148,7 @@ Two derived sets drive everything else: `SOLID = "#D"` (blocks movement) and `SU
 
 ### 4.3 Parsing
 
-`parse(def, n)` pads each inner row with `.` to 30 cells, wraps it in walls, adds ceiling and floor, then lifts every marker (`S P * k E e V v`) out of the grid into typed fields (`start`, `portal`, `crystals`, `levers`, `guardians`), leaving air behind. Rows that are too long, or the wrong row count, throw.
+`parse(def, n)` pads each inner row with `.` to 42 cells, wraps it in walls, adds ceiling and floor, then lifts every marker (`S P * k E e V v`) out of the grid into typed fields (`start`, `portal`, `crystals`, `levers`, `guardians`), leaving air behind. Rows that are too long, or the wrong row count, throw.
 
 **Guardian patrols are derived, not authored**:
 
@@ -160,7 +160,7 @@ The result is `min` / `max` in pixels along the moving axis.
 
 ### 4.4 The twenty caverns
 
-Each map is drawn so standard ledge bands sit three rows apart (one jump high) and neighbouring ledges overlap or sit within jump reach. Features are introduced one at a time: plain ledges (1), crumbling ledges and spikes (2), conveyors and a lift (3), a rock wall that forces an over-the-top route (4), conveyor runs (5), lever and doors guarding the portal (6), then combinations, ending with a crystal sealed in a door vault (20). Air is `75 − n` seconds (75 s for cavern 1, 56 s for cavern 20).
+Each map is drawn on the same bands (inner rows, 0-based): the floor walk row 21, **tiers** on rows 15 and 8, and short **steps** on rows 19, 12 and 5. Tiers are **seven rows apart**, so a jump from one never reaches the tier above (`HEADROOM`): there is always room to jump clean over a creature. Steps sit 3–4 rows from a tier (one jump up, through the one-way ledge) and are kept out of the six rows above any walker's patrol; `caverns.clearAbove()` checks that, and `scripts/check.ts` asserts it for every cavern. Features are introduced one at a time: plain ledges (1), crumbling ledges and spikes (2), conveyors and a lift (3), a rock wall that forces an over-the-top route (4), conveyor runs (5), lever and doors guarding the portal (6), then combinations, ending with a crystal sealed in a door vault (20). Air is `(75 − n) × 1.35` seconds, rounded (101 s for cavern 1, 76 s for cavern 20; +15 s in band 1), scaled up because the caverns grew from 30 to 42 cells across.
 
 ## 5. Movement (`core/physics.ts`)
 
@@ -178,13 +178,14 @@ The body is `{ x, y, mode, t, dir, apex, face }`, where `mode` is `ground`, `jum
     - Otherwise walk 1 px towards the input, unless `blocked()`. **Conveyors**: on `<` or `>` footing, the belt's direction wins; holding against it stands still, holding with it moves at belt speed.
 2. **Airborne.** In `jump`, the vertical delta is `JUMP[t++]` and the body moves 1 px along `dir` (unless blocked). When the table runs out the body falls. In `fall`, the delta is `FALL_SPEED` (4 px) straight down.
 3. **Rising** moves 1 px at a time; rock or a door above (`blocked(x, y − 1)`) cancels the jump into a straight fall. `apex` tracks the highest point.
-4. **Descending** moves 1 px at a time, checking `footing()` before each pixel. That makes landing pixel-exact and stops a fast fall from skipping through a ledge. On landing, a drop of more than `FALL_LIMIT` (48 px, six cells) measured **from the apex** returns `"dead"`; otherwise the body is grounded and `"land"` is returned.
+4. **Descending** moves 1 px at a time, checking `footing()` before each pixel. That makes landing pixel-exact and stops a fast fall from skipping through a ledge. On landing, a drop of more than `FALL_LIMIT` (88 px, eleven cells) measured **from the apex** returns `"dead"`; otherwise the body is grounded and `"land"` is returned.
 
-The jump table is `[-4,-4,-3,-3,-3,-2,-2,-2,-1,-1,-1,0, 0,1,1,1,2,2,2,3,3,3,4,4]`: 26 px up and back down in 24 ticks (0.6 s), covering 24 px (three cells) sideways. Consequences that the cavern design relies on:
+The jump table is `[-4,-4,-4,-3,-3,-3,-3,-2,-2,-2,-1,-1, 0,0, 1,1,2,2,2,3,3,3,3,4,4,4]`: 32 px up (`JUMP_RISE`), a two-tick hang, and back down in 26 ticks (0.65 s), covering 26 px sideways. Consequences that the cavern design relies on:
 
-- A ledge **three rows** above (24 px) is reachable; four rows is not.
+- A ledge **four rows** above (32 px) is just reachable (the hang gives the landing two ticks); three rows is comfortable.
+- 16 px of miner + 32 px of rise is six rows, so a ledge **seven rows** above your feet is never touched: walkers' tiers are spaced that way (`HEADROOM`), and a creature can always be jumped.
 - A gap of **up to three cells** at the same height can be crossed.
-- Walking off a ledge survives a **six-cell** drop. Jumping down survives about two rows, because the rise counts too.
+- Walking or jumping down **one tier** (56 px + up to 32 px of rise) is survived; two tiers kill.
 
 ### 5.3 Overlap tests
 
@@ -235,7 +236,7 @@ Like thrust-force, `difficulty(n)` returns every per-cavern knob, climbing in **
 | --------------- | ------------ | ---------- | ----------- | ------------------------------------ |
 | `guardianSpeed` | 0.5          | 1.15       | all caverns | guardian px/tick                     |
 | `airBonus`      | +15 s        | 0          | hand-built  | band 1's cushion (very easy start)   |
-| `air`           | 66 s         | 40 s       | generated   | seconds of air                       |
+| `air`           | 89 s         | 54 s       | generated   | seconds of air                       |
 | `crystals`      | 5            | 12         | generated   | crystals wanted (+0–1)               |
 | `walkers`       | 1            | 5          | generated   | ledge walkers                        |
 | `lifts`         | 0            | 3          | generated   | lift attempts                        |
@@ -253,7 +254,7 @@ Bands 1–2 are the hand-built caverns, whose authored layouts already rise in c
 
 `build()` lays the cavern out in this order, with the knobs above:
 
-1. **Ledge bands** on rows 12, 9, 6 and 3 (three rows apart: exactly one jump). Each band is a run of segments 3–8 cells long separated by 2–4 cell gaps. A segment is a crumbling ledge (`crumble`), a conveyor (`conveyor`), rock (6%) or a plain ledge.
+1. **Tiers** on map rows 16 and 9 (seven rows apart: a jump's headroom). Each is a run of segments 5–12 cells long separated by 2–4 cell gaps. A segment is a crumbling ledge (`crumble`), a conveyor (`conveyor`), rock (6%) or a plain ledge. The walkers' segments are chosen here; then short **steps** (2–4 cells, 5–11 cell gaps) go on rows 20, 13 and 6, skipping any spot inside a walker's headroom.
 2. **Start** in a randomly chosen bottom corner (column 1 or 28). Later steps keep spikes and lifts at least four columns away from it.
 3. **Pillars**: `pillars` three-row rock columns hanging under random upper segments, which block walking and force new routes.
 4. **Spikes**: `floorSpikes` on the floor, and on the middle of long plain ledges (`ledgeSpikes`).
@@ -457,7 +458,7 @@ Classifier rules worth knowing: every iOS / iPadOS device reports "Apple GPU" an
 - **Shader warm-up at boot** (§15.1): every program is compiled behind the splash, not mid-play.
 - **No per-frame allocation** in `View.sync` or `Effects.update`; scratch matrices and vectors are reused.
 - **HUD writes only on change** (§10.1).
-- **Generated caverns** take about 15 ms and are memoised (§7).
+- **Generated caverns** take about 20 ms and are memoised (§7).
 
 ## 13. Input (`player/input.ts`)
 
@@ -509,9 +510,9 @@ Then the gauge reads full ("Ready"), the loop starts and the main menu shows. An
 ## 16. Checks and tooling
 
 - **`npm run check`** (`scripts/check.ts`, Node's native TypeScript; `ts-resolve.mjs` adds `.ts` to extensionless imports) asserts:
-    1. There are 20 hand-built caverns; each parses to 32 × 16, starts on solid ground, has at least five crystals and no guardian sweeping within two cells of the start, and **the solver reaches every crystal, every lever and the portal**. It prints per-cavern crystal, guardian and state counts with timings.
+    1. There are 20 hand-built caverns; each parses to 44 × 24, starts on solid ground, has at least five crystals, no guardian sweeping within two cells of the start, headroom over every walker's patrol, and **the solver reaches every crystal, every lever and the portal**. It prints per-cavern crystal, guardian and state counts with timings.
     2. Generated caverns 20–109 are produced, have at least five crystals, solve, and round-trip through the parser. The difficulty curve never eases from one cavern to the next, saturates at cavern 100, keeps band 1 gentle and steps up each band; no fliers before cavern 31, no sprinters before 41, and both do appear in their band.
-    3. Movement: a standing jump rises exactly 26 px and lands where it started; a belt carries you and walking against it holds still; a six-cell drop is survived and an eight-cell drop kills.
+    3. Movement: a standing jump rises exactly `JUMP_RISE` (32 px, inside `HEADROOM`) and lands where it started; a belt carries you and walking against it holds still; an eleven-cell drop is survived and a twelve-cell drop kills. A creature walking at you can be jumped and landed beyond.
     4. Rules, on small lab caverns: crystals score and the last one opens the portal; the portal completes the cavern, air is paid out as bonus and the next cavern loads; crumbling ledges give way; levers open doors; spikes, guardians and running out of air kill; deaths spend lives and the last one ends the game; an extra life arrives at 10,000.
     5. Voxel characters: the face builder emits only air-facing faces and puts glowing voxels in their own set.
 - **`python scripts/smoke.py [out_dir]`**: Playwright (Chromium on SwiftShader) against `npm run preview` at `?tier=low`, on a 1280 × 720 desktop, a 412 × 860 portrait touch phone and an 860 × 412 landscape touch phone. Each run boots to the menu with every item on screen, starts a new game, walks (keyboard, or by dragging the touch joystick; the jump button presses and releases), jumps (desktop), pauses and resumes, with no page errors. Screenshots go to `shots/` (git-ignored). Software GL is slow, so the checks poll `window.__game` instead of sleeping.
@@ -539,12 +540,12 @@ npm run preview    # serve dist/ (then: python scripts/smoke.py)
 | ---------------------------- | ---------------------- | ---------------------------------- | ------------------------------------------ |
 | `TICK`                       | `core/physics.ts`      | 1/40 s                             | simulation rate                            |
 | walk speed                   | `stepBody`             | 1 px/tick (5 cells/s)              | also conveyor speed                        |
-| `JUMP`                       | `core/physics.ts`      | 24 ticks, 26 px high               | jump height, length and timing             |
+| `JUMP`                       | `core/physics.ts`      | 26 ticks, 32 px high               | jump height, length and timing             |
 | `FALL_SPEED`                 | `core/physics.ts`      | 4 px/tick                          | straight fall speed                        |
-| `FALL_LIMIT`                 | `core/physics.ts`      | 48 px (6 cells)                    | longest survivable fall, from the apex     |
+| `FALL_LIMIT`                 | `core/physics.ts`      | 88 px (11 cells)                   | longest survivable fall, from the apex     |
 | `CRUMBLE_TICKS`              | `core/game.ts`         | 28 ticks (0.7 s)                   | how long a crumbling cell holds you        |
 | `guardianSpeed`              | `core/difficulty.ts`   | 0.5 → 1.15 (bands of 10, to 100)   | guardian px/tick                           |
-| air                          | `parse`, `difficulty`  | 75 − n (+15 in band 1); 66 → 40 s  | hand-built; generated                      |
+| air                          | `parse`, `difficulty`  | (75 − n) × 1.35 (+15); 89 → 54 s   | hand-built; generated                      |
 | `BAND` / `MAX_DIFFICULTY_AT` | `core/difficulty.ts`   | 10 / 100                           | caverns per band; where the curve tops out |
 | `SPRINT`                     | `core/difficulty.ts`   | 1.5                                | sprinter speed multiplier (from 41)        |
 | `CRYSTAL_POINTS`             | `core/game.ts`         | 100                                | per crystal                                |
@@ -554,7 +555,8 @@ npm run preview    # serve dist/ (then: python scripts/smoke.py)
 | `DEAD_PAUSE`                 | `core/game.ts`         | 1.6 s                              | before the cavern restarts                 |
 | `TUMBLE`                     | `render/view.ts`       | 0.8 s                              | death tumble before the miner vanishes     |
 | jump buffer                  | `player/input.ts`      | 100 ms                             | early jump taps still count on landing     |
-| `BANDS`                      | `world/generate.ts`    | rows 12, 9, 6, 3                   | generated ledge bands (one jump apart)     |
+| `TIERS`, `STEPS`             | `world/generate.ts`    | rows 16, 9; steps 20, 13, 6        | generated tiers (headroom apart) and steps |
+| `HEADROOM`                   | `world/caverns.ts`     | 6 rows                             | clear rows kept above a walker's patrol    |
 | `ATTRACT_SECONDS`            | `main.ts`              | 6 s                                | title-screen cavern cycle                  |
 | bloom                        | `render/view.ts`       | `BLOOM_STRENGTH` 0.45 / 0.4 / 0.85 | strength / radius / threshold              |
 | `EDGE_GLOW`                  | `render/view.ts`       | 1.05                               | ledge edge strip HDR strength              |

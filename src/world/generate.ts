@@ -13,15 +13,17 @@
  *     removed; the attempt is rejected if the portal is unreachable, fewer than five crystals
  *     remain, or a guardian patrols the start. Results are memoised.
  *   - Layout, in order:
- *       1. Ledge bands on rows 12, 9, 6 and 3 (three rows apart: one jump high). Each band is a
- *          run of segments 3-8 cells long with 2-4 cell gaps; a segment is a ledge, a crumbling
- *          ledge, a conveyor or rock, with crumble odds rising with depth.
- *       2. Rock pillars hanging under random segments (blocks walking, forces routes).
+ *       1. Two tiers on rows 16 and 9 (seven rows apart: a jump's headroom over walkers), runs
+ *          of segments 5-12 cells long with 2-4 cell gaps; a segment is a ledge, a crumbling
+ *          ledge, a conveyor or rock, with crumble odds rising with depth. Between them, short
+ *          steps (2-4 cells) on rows 20, 13 and 6, each 3-4 rows from a tier: one jump up.
+ *       2. Rock pillars hanging under random upper-tier segments (block walking, force routes).
  *       3. Spikes: on the floor away from the start, and on the middle of long ledges.
  *       4. Start in a bottom corner; the portal on a ledge or the floor, far from the start.
  *       5. Crystals on cells just above segments, at least three cells apart in a row.
- *       6. Guardians: walkers on long ledges, lifts in open columns, fliers mid-cavern (from
- *          31); then a few become sprinters (from 41).
+ *       6. Guardians: walkers on long tier ledges, chosen in step 1 so steps and pillars keep
+ *          clear above them (caverns.clearAbove still drops any that end up boxed in), lifts in open columns, fliers mid-cavern (from 31); then a few
+ *          become sprinters (from 41).
  *
  * Usage
  *   core/game.ts: this.cavern = cavernFor(n).
@@ -31,11 +33,12 @@
  *   - Difficulty: every knob (air, crystals, guardian counts, crumble and conveyor odds,
  *     spikes, pillars, fliers from 31, sprinters from 41) comes from core/difficulty.ts.
  *
- * See also: world/solver.ts, world/caverns.ts (parse, legend), core/random.ts; DESIGN.md "7. Generation".
+ * See also: world/solver.ts, world/caverns.ts (parse, legend, clearAbove), core/random.ts;
+ * CONTRIBUTING.md "7. Generation".
  */
 import { difficulty, SPRINT } from "../core/difficulty";
 import { rng } from "../core/random";
-import { CAVERNS, parse, type Cavern } from "./caverns";
+import { CAVERNS, H, HEADROOM, W, clearAbove, parse, type Cavern } from "./caverns";
 import { solve } from "./solver";
 
 const ADJ = [
@@ -66,7 +69,12 @@ const NOUN = [
     "Sump",
     "Adit",
 ];
-const BANDS = [12, 9, 6, 3];
+/** Map rows. Tiers are 7 rows apart; steps sit 3-4 rows from a tier, so every climb is one jump. */
+const TIERS = [16, 9];
+const STEPS = [20, 13, 6];
+/** Inner grid: cols 0..IW-1, map rows 1..IH (the floor walk row is IH). */
+const IW = W - 2,
+    IH = H - 2;
 
 const cache = new Map<number, Cavern>();
 
@@ -96,19 +104,21 @@ interface Seg {
 function build(n: number, r: () => number): Cavern | null {
     const d = difficulty(n);
     const pick = <T>(a: T[]) => a[Math.floor(r() * a.length)];
-    // Inner grid: rows 1..14 of the map → index 0..13, cols 0..29.
-    const g = Array.from({ length: 14 }, () => Array<string>(30).fill("."));
-    const get = (c: number, row: number) => (c < 0 || c > 29 || row < 1 || row > 14 ? "#" : g[row - 1][c]);
+    const g = Array.from({ length: IH }, () => Array<string>(IW).fill("."));
+    const get = (c: number, row: number) => (c < 0 || c >= IW || row < 1 || row > IH ? "#" : g[row - 1][c]);
     const set = (c: number, row: number, ch: string) => {
-        if (c >= 0 && c <= 29 && row >= 1 && row <= 14) g[row - 1][c] = ch;
+        if (c >= 0 && c < IW && row >= 1 && row <= IH) g[row - 1][c] = ch;
     };
     const segs: Seg[] = [];
+    const run = (row: number, c0: number, c1: number, kind: string) => {
+        for (let i = c0; i <= c1; i++) set(i, row, kind);
+        segs.push({ row, c0, c1, kind });
+    };
 
-    // 1. Ledge bands.
-    for (const row of BANDS) {
-        let c = Math.floor(r() * 3);
-        while (c < 30) {
-            const len = 3 + Math.floor(r() * 6);
+    // 1. Tiers: long segments. Steps: short ones with wide gaps, so long stretches of each
+    //    tier keep a jump's headroom for walkers.
+    for (const row of TIERS)
+        for (let c = Math.floor(r() * 3); c < IW;) {
             const roll = r();
             const kind =
                 roll < d.crumble
@@ -118,31 +128,44 @@ function build(n: number, r: () => number): Cavern | null {
                       : roll < d.crumble + d.conveyor + 0.06
                         ? "#"
                         : "=";
-            const c1 = Math.min(29, c + len - 1);
-            for (let i = c; i <= c1; i++) set(i, row, kind);
-            segs.push({ row, c0: c, c1, kind });
+            const c1 = Math.min(IW - 1, c + 4 + Math.floor(r() * 8));
+            run(row, c, c1, kind);
             c = c1 + 3 + Math.floor(r() * 3);
         }
-    }
+    // Walkers' ledges are chosen now, so steps and pillars keep out of the space above them.
+    const walks = segs
+        .filter((s) => s.kind !== "#" && s.c1 - s.c0 >= 4)
+        .sort(() => r() - 0.5)
+        .slice(0, d.walkers);
+    const overWalk = (c: number, row: number) =>
+        walks.some((s) => c >= s.c0 && c <= s.c1 && row >= s.row - HEADROOM && row <= s.row - 3);
+    for (const row of STEPS)
+        for (let c = Math.floor(r() * 6); c < IW;) {
+            const c1 = Math.min(IW - 1, c + 1 + Math.floor(r() * 3));
+            let free = true;
+            for (let i = c; i <= c1; i++) free &&= !overWalk(i, row);
+            if (free) run(row, c, c1, r() < d.crumble ? "~" : "=");
+            c = c1 + 5 + Math.floor(r() * 7);
+        }
 
     // 4 (first, so later steps can keep clear of it). Start in a bottom corner.
-    const left = r() < 0.5;
-    const sc = left ? 1 : 28;
-    set(sc, 14, "S");
-    const nearStart = (c: number) => Math.abs(c - sc) < 4;
+    const sc = r() < 0.5 ? 1 : IW - 2;
+    set(sc, IH, "S");
+    const nearStart = (c: number) => Math.abs(c - sc) < 5;
 
-    // 2. Pillars of rock hanging under a few segments.
+    // 2. Pillars of rock hanging under a few upper-tier segments.
+    const upper = segs.filter((s) => s.row === TIERS[1]);
     for (let i = 0, k = Math.round(d.pillars * (0.5 + 0.5 * r())); i < k; i++) {
-        const s = pick(segs);
+        const s = pick(upper);
         const c = s.c0 + Math.floor(r() * (s.c1 - s.c0 + 1));
-        if (nearStart(c) || s.row === 12) continue;
+        if (nearStart(c) || [0, 1, 2].some((k) => overWalk(c, s.row + k))) continue;
         for (let row = s.row; row <= s.row + 2; row++) set(c, row, "#");
     }
 
     // 3. Spikes.
     for (let i = 0; i < d.floorSpikes; i++) {
-        const c = 4 + Math.floor(r() * 24);
-        if (!nearStart(c)) set(c, 14, "^");
+        const c = 4 + Math.floor(r() * (IW - 8));
+        if (!nearStart(c)) set(c, IH, "^");
     }
     for (const s of segs)
         if (s.kind === "=" && s.c1 - s.c0 >= 5 && r() < d.ledgeSpikes) set((s.c0 + s.c1) >> 1, s.row - 1, "^");
@@ -153,9 +176,9 @@ function build(n: number, r: () => number): Cavern | null {
         for (let c = s.c0; c < s.c1; c++)
             if (s.kind !== "~" && [0, 1].every((d) => get(c + d, s.row - 1) === "." && get(c + d, s.row - 2) === "."))
                 spots.push([c, s.row - 2]);
-    for (let c = 1; c < 28; c++)
-        if (Math.abs(c - sc) > 12 && get(c, 14) === "." && get(c + 1, 14) === ".") spots.push([c, 13]);
-    const far = spots.filter(([c, row]) => Math.abs(c - sc) + Math.abs(row - 14) > 14);
+    for (let c = 1; c < IW - 2; c++)
+        if (Math.abs(c - sc) > 16 && get(c, IH) === "." && get(c + 1, IH) === ".") spots.push([c, IH - 1]);
+    const far = spots.filter(([c, row]) => Math.abs(c - sc) + Math.abs(row - IH) > 20);
     if (!far.length) return null;
     const [pc, pr] = pick(far);
     set(pc, pr, "P");
@@ -164,7 +187,7 @@ function build(n: number, r: () => number): Cavern | null {
     // 5. Crystals above segments.
     const want = d.crystals + Math.floor(r() * 2);
     const placed: [number, number][] = [];
-    for (let tries = 0; placed.length < want && tries < 200; tries++) {
+    for (let tries = 0; placed.length < want && tries < 300; tries++) {
         const s = pick(segs);
         const c = s.c0 + Math.floor(r() * (s.c1 - s.c0 + 1));
         const row = s.row - 1 - (r() < 0.3 ? 1 : 0);
@@ -174,33 +197,37 @@ function build(n: number, r: () => number): Cavern | null {
         placed.push([c, row]);
     }
 
-    // 6. Guardians: walkers on long ledges, lifts in open columns, fliers mid-cavern (from 31).
-    const long = segs.filter((s) => s.kind !== "#" && s.c1 - s.c0 >= 4).sort(() => r() - 0.5);
-    for (let placed = 0, i = 0; placed < d.walkers && i < long.length; i++) {
-        const s = long[i];
+    // 6. Guardians: walkers on long tier segments, lifts in open columns, fliers mid-cavern
+    //    (from 31). Walkers without a jump's headroom are dropped after parsing.
+    for (const s of walks) {
         const c = s.c0 + 1 + Math.floor(r() * (s.c1 - s.c0 - 1));
-        if (get(c, s.row - 1) === "." && get(c, s.row - 2) === ".") (set(c, s.row - 1, pick(["E", "e"])), placed++);
+        if (get(c, s.row - 1) === "." && get(c, s.row - 2) === ".") set(c, s.row - 1, pick(["E", "e"]));
     }
     for (let i = 0; i < d.lifts; i++) {
-        const c = 2 + Math.floor(r() * 26);
-        const row = 4 + Math.floor(r() * 5);
+        const c = 2 + Math.floor(r() * (IW - 4));
+        const row = 4 + Math.floor(r() * 12);
         if (!nearStart(c) && get(c, row) === "." && get(c, row + 1) === ".") set(c, row, pick(["V", "v"]));
     }
     for (let i = 0; i < d.fliers; i++) {
-        const c = 3 + Math.floor(r() * 24),
-            row = 6 + Math.floor(r() * 3);
+        const c = 3 + Math.floor(r() * (IW - 6)),
+            row = 10 + Math.floor(r() * 4);
         if ([row - 1, row, row + 1].every((rr) => get(c, rr) === ".")) set(c, row, pick(["E", "e"]));
     }
 
     const cv = parse({ name: `${pick(ADJ)} ${pick(NOUN)}`, rows: g.map((row) => row.join("")) }, n);
     cv.air = d.air;
+    cv.guardians = cv.guardians.filter((gd) => clearAbove(cv, gd));
     // Sprinters: a few guardians (seeded) move SPRINT times faster.
     [...cv.guardians]
         .sort(() => r() - 0.5)
         .slice(0, d.sprinters)
         .forEach((gd) => (gd.speed = SPRINT));
+    // Nothing that moves may sweep the start: lifts near its column, fliers in the bottom rows.
+    const startCol = sc + 1;
     if (
-        cv.guardians.some((gd) => (gd.kind === "lift" ? Math.abs(gd.x / 8 - sc) < 3 : gd.kind !== "walk" && gd.y >= 96))
+        cv.guardians.some((gd) =>
+            gd.kind === "lift" ? Math.abs(gd.x / 8 - startCol) < 3 : gd.kind !== "walk" && gd.y >= (H - 8) * 8
+        )
     )
         return null;
     const sol = solve(cv);

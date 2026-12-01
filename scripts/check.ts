@@ -6,14 +6,14 @@
  *   Node's native TypeScript support with scripts/ts-resolve.mjs for extensionless imports.
  *
  * Operations
- *   1. Every hand-built cavern parses to 32 × 16, has a start on solid ground, a portal and
- *      crystals, no guardian patrolling the start, and the solver reaches every crystal, every
- *      lever and the portal.
- *   2. Generated caverns 20..109 have at least five crystals and solve. The difficulty curve
+ *   1. Every hand-built cavern parses to 44 × 24, has a start on solid ground, a portal and
+ *      crystals, no guardian patrolling the start, headroom over every walker's patrol (so it
+ *      can be jumped), and the solver reaches every crystal, every lever and the portal.
+ *   2. Generated caverns 20..109 have at least five crystals, walker headroom, and solve. The difficulty curve
  *      never eases cavern to cavern, saturates at 100, keeps band 1 gentle and steps up each
  *      band; fliers arrive at 31 and sprinters at 41, never before.
- *   3. Movement: the jump rises 26 px and lands where it started; a six-cell drop is survived
- *      and an eight-cell drop kills; conveyors carry; walking against a belt holds still.
+ *   3. Movement: the jump rises 32 px (inside HEADROOM) and lands where it started; an
+ *      eleven-cell drop is survived and a twelve-cell drop kills; conveyors carry; walking against a belt holds still.
  *   4. Rules: crystals score and open the portal; the portal completes the cavern and air
  *      becomes bonus; crumbling ledges give way; levers open doors; spikes and guardians kill;
  *      running out of air kills; lives run out into game over; extra life at 10,000.
@@ -25,14 +25,14 @@
  * Usage
  *   npm run check (exits non-zero on the first failure).
  *
- * See also: world/solver.ts, core/physics.ts, core/game.ts; DESIGN.md "15. Checks and tooling".
+ * See also: world/solver.ts, core/physics.ts, core/game.ts; CONTRIBUTING.md "15. Checks and tooling".
  */
 import assert from "node:assert/strict";
-import { CAVERNS, H, W, parse } from "../src/world/caverns";
+import { CAVERNS, H, HEADROOM, W, clearAbove, parse } from "../src/world/caverns";
 import { generate } from "../src/world/generate";
 import { solve } from "../src/world/solver";
 import { Game } from "../src/core/game";
-import { stepBody, type Body } from "../src/core/physics";
+import { JUMP, JUMP_RISE, stepBody, type Body } from "../src/core/physics";
 import { voxelFaces } from "../src/render/characters";
 import { classifyGpu, Governor, type Tier } from "../src/render/tier";
 import { difficulty, MAX_DIFFICULTY_AT, type Difficulty } from "../src/core/difficulty";
@@ -54,6 +54,7 @@ for (const cv of CAVERNS) {
     assert.deepEqual(miss, [], `${cv.name}: unreachable crystals (c, r)`);
     if (cv.levers.length) assert.ok(s.lever, `${cv.name}: lever unreachable`);
     assert.ok(s.portal, `${cv.name}: portal unreachable`);
+    for (const g of cv.guardians) assert.ok(clearAbove(cv, g), `${cv.name}: no headroom over a walker at x ${g.x}`);
     // Spawn safety: no guardian's sweep comes within two cells of the start.
     const sx = cv.start.c * 8,
         sy = (cv.start.r - 1) * 8;
@@ -78,6 +79,10 @@ for (const cv of CAVERNS) {
         const cv = generate(n);
         assert.ok(cv.crystals.length >= 5);
         assert.ok(solve(cv).portal);
+        assert.ok(
+            cv.guardians.every((g) => clearAbove(cv, g)),
+            `generated ${n + 1}: walker headroom`
+        );
         assert.equal(parse({ name: cv.name, rows: rowsOf(cv.tiles) }, n).tiles.length, W * H);
     }
     console.log(`  generated 20-109 in ${(performance.now() - t0).toFixed(0)} ms (incl. re-solve)`);
@@ -124,42 +129,48 @@ for (const cv of CAVERNS) {
 
 // 3. Movement.
 {
-    const rows = Array(14).fill("");
-    rows[13] = "...>>>>>";
-    rows[6] = "..............=====";
+    // The jump table rises JUMP_RISE, and miner + rise fits the headroom kept over walkers.
+    assert.equal(-JUMP.filter((v) => v < 0).reduce((a, v) => a + v, 0), JUMP_RISE, "JUMP_RISE matches JUMP");
+    assert.ok(16 + JUMP_RISE <= HEADROOM * 8, "a jump fits the headroom");
+    const rows = Array(H - 2).fill("");
+    rows[H - 3] = "...>>>>>";
+    rows[10] = "..............=====";
     const t = parse({ name: "lab", rows }, 0).tiles.split("");
-    const b: Body = { x: 80, y: 104, mode: "ground", t: 0, dir: 0, apex: 104, face: 1 };
+    const floorY = (H - 3) * 8; // standing on the border floor
+    const b: Body = { x: 80, y: floorY, mode: "ground", t: 0, dir: 0, apex: floorY, face: 1 };
     stepBody(b, jump, t);
     let top = b.y;
     for (let i = 0; i < 40 && b.mode !== "ground"; i++) (stepBody(b, idle, t), (top = Math.min(top, b.y)));
-    assert.equal(104 - top, 26, "jump height");
-    assert.equal(b.y, 104, "jump lands where it started");
-    // Conveyor at cols 4..8 (map) pushes right; walking left holds still.
-    const c: Body = { x: 40, y: 96, mode: "ground", t: 0, dir: 0, apex: 96, face: 1 };
+    assert.equal(floorY - top, JUMP_RISE, "jump height");
+    assert.equal(b.y, floorY, "jump lands where it started");
+    // Conveyor at cols 4..8 (map) on the floor walk row pushes right; walking left holds still.
+    const beltY = (H - 4) * 8;
+    const c: Body = { x: 40, y: beltY, mode: "ground", t: 0, dir: 0, apex: beltY, face: 1 };
     stepBody(c, idle, t);
     assert.equal(c.x, 41, "belt carries");
     stepBody(c, left, t);
     assert.equal(c.x, 41, "walking against the belt holds still");
-    // Ledge at row 7 (feet y = 56) cols 15..19: walk off its end and fall 7 cells → dead.
-    const d: Body = { x: 152, y: 40, mode: "ground", t: 0, dir: 0, apex: 40, face: 1 };
+    // Ledge at map row 11 (feet y = 88) cols 15..19: walk off its end, fall 12 cells → dead.
+    const d: Body = { x: 152, y: 72, mode: "ground", t: 0, dir: 0, apex: 72, face: 1 };
     let r = "";
     for (let i = 0; i < 200 && r !== "dead" && !(r === "land" && d.y > 100); i++) r = stepBody(d, right, t);
-    assert.equal(r, "dead", "eight-cell fall kills");
+    assert.equal(r, "dead", "twelve-cell fall kills");
 }
 {
-    const rows = Array(14).fill("");
-    rows[8] = "..............=====";
+    // Ledge at map row 12 (feet y = 96): an eleven-cell fall (FALL_LIMIT) is survived.
+    const rows = Array(H - 2).fill("");
+    rows[11] = "..............=====";
     const t = parse({ name: "lab", rows }, 0).tiles.split("");
-    const d: Body = { x: 152, y: 56, mode: "ground", t: 0, dir: 0, apex: 56, face: 1 };
+    const d: Body = { x: 152, y: 80, mode: "ground", t: 0, dir: 0, apex: 80, face: 1 };
     let r = "";
     for (let i = 0; i < 200 && r !== "dead" && !(r === "land" && d.y > 100); i++) r = stepBody(d, right, t);
-    assert.equal(r, "land", "six-cell fall is survived");
+    assert.equal(r, "land", "eleven-cell fall is survived");
 }
 
 // 4. Rules, on a small lab cavern.
 function lab(rows: string[]) {
-    const all = Array(14).fill("");
-    rows.forEach((r, i) => (all[14 - rows.length + i] = r));
+    const all = Array(H - 2).fill("");
+    rows.forEach((r, i) => (all[H - 2 - rows.length + i] = r));
     const cv = parse({ name: "lab", rows: all }, 0);
     const g = new Game(0);
     g.load(0, cv);
@@ -181,18 +192,20 @@ function lab(rows: string[]) {
     for (let i = 0; i < 200 && g.phase === "play"; i++) g.tick(right);
     assert.equal(g.phase, "complete", "portal completes the cavern");
     const before = g.score;
-    run(idle, 60);
+    run(idle, Math.ceil(g.air / 1.5) + 2); // air drains 1.5 s a tick into the score
     assert.ok(g.score > before && g.air <= 0, "air paid out as bonus");
     run(idle, 30);
     assert.equal(g.n, 1, "next cavern loads");
 }
 {
     const { g, run } = lab(["..........", "~~~~", ".S..*........P"].slice(0, 3));
-    // Miner stands on row 14 floor; put him on the crumble ledge instead.
-    g.miner.y = (12 - 2) * 8;
+    // The crumble ledge is on map row H - 3; stand the miner on it.
+    const cr = H - 3;
+    assert.equal(g.tiles[cr * W + 1], "~");
+    g.miner.y = (cr - 2) * 8;
     g.miner.x = 8;
     run(idle, 40);
-    assert.equal(g.tiles[12 * W + 1], ".", "crumbling ledge gives way");
+    assert.equal(g.tiles[cr * W + 1], ".", "crumbling ledge gives way");
 }
 {
     const { g, events, run } = lab(["D...........", ".S.k......D*P"]);
@@ -212,6 +225,16 @@ function lab(rows: string[]) {
     const { g, run } = lab([".S.....e....*P"]);
     for (let i = 0; i < 200 && g.phase === "play"; i++) g.tick(idle);
     assert.equal(g.phase, "dead", "guardians kill");
+}
+{
+    // A creature walking at you can be jumped: take off two cells away, land beyond it alive.
+    const { g } = lab([".S..............e.....*P"]);
+    const gd = g.guardians[0];
+    for (let i = 0; i < 400 && gd.x - g.miner.x > 16; i++) g.tick(idle);
+    const jumpRight = { left: false, right: true, jump: true };
+    for (let i = 0; i < 40 && g.phase === "play"; i++) g.tick(i ? right : jumpRight);
+    assert.equal(g.phase, "play", "jumping over a creature is survived");
+    assert.ok(g.miner.x > gd.x + 8, "the miner lands beyond the creature");
 }
 {
     const { g, run } = lab([".S..........*P"]);

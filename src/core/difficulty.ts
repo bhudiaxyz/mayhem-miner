@@ -22,7 +22,7 @@
  *   core/game.ts (guardian speed, air bonus), world/generate.ts (layout knobs),
  *   render/characters.ts (which creatures appear), ui/menu.ts (band label).
  *
- * See also: scripts/check.ts (the curve never eases); DESIGN.md "7. Generation and difficulty".
+ * See also: scripts/check.ts (the curve never eases); CONTRIBUTING.md "7. Generation and difficulty".
  */
 
 export const BAND = 10;
@@ -85,7 +85,7 @@ export function difficulty(n: number): Difficulty {
         band: band + 1,
         guardianSpeed: L(0.5, 1.15),
         airBonus: band === 0 ? 15 : 0,
-        air: R(66, 40),
+        air: R(89, 54), // ×1.35 since caverns grew from 30 to 42 cells across
         crystals: R(5, 12),
         walkers: R(1, 5),
         lifts: R(0, 3),

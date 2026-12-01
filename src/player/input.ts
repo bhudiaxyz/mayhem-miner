@@ -23,7 +23,7 @@
  *     focused button.
  *   - Holding jump keeps jumping on every landing, as in the classic genre.
  *
- * See also: core/physics.ts (Input), main.ts (pause / menu keys), index.html (#touch); DESIGN.md "13. Input".
+ * See also: core/physics.ts (Input), main.ts (pause / menu keys), index.html (#touch); CONTRIBUTING.md "13. Input".
  */
 import nipplejs from "nipplejs";
 import type { Input } from "../core/physics";

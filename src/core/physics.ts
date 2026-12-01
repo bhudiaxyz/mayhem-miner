@@ -24,18 +24,26 @@
  *   - Fall damage is measured from the highest point of the airborne spell (apex), so jumping
  *     down onto a ledge counts the rise as well as the drop.
  *
- * See also: core/game.ts, world/solver.ts, world/caverns.ts (tile legend); DESIGN.md "5. Movement".
+ * See also: core/game.ts, world/solver.ts, world/caverns.ts (tile legend); CONTRIBUTING.md "5. Movement".
  */
 import { SOLID, SUPPORT, W, H } from "../world/caverns";
 
 export const CELL = 8;
 /** Simulation tick in seconds (40 Hz). */
 export const TICK = 1 / 40;
-/** Vertical px per tick over a jump: 26 px up, 26 px down, 24 ticks, 1 px sideways each tick. */
-export const JUMP = [-4, -4, -3, -3, -3, -2, -2, -2, -1, -1, -1, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4];
+/**
+ * Vertical px per tick over a jump: 32 px up, a two-tick hang, 32 px down; 26 ticks, 1 px
+ * sideways each tick. 16 px of miner + 32 px of rise = 6 rows, so a ledge 7 rows above your
+ * feet is never touched (caverns.ts HEADROOM), and a step 4 rows up is just reachable.
+ */
+export const JUMP = [-4, -4, -4, -3, -3, -3, -3, -2, -2, -2, -1, -1, 0, 0, 1, 1, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4];
+export const JUMP_RISE = 32;
 export const FALL_SPEED = 4;
-/** Falls longer than this (px, measured from the apex) are fatal: 6 cells. */
-export const FALL_LIMIT = 48;
+/**
+ * Falls longer than this (px, measured from the apex) are fatal: 11 cells. Tiers are 7 rows
+ * apart, so walking or jumping down one tier (56 + 32 px) is safe; two tiers kill.
+ */
+export const FALL_LIMIT = 88;
 
 /**
  * Touch hitbox top, in px below the body's top. Sprites are drawn at 75% size from the feet

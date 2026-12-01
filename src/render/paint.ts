@@ -25,7 +25,7 @@
  *   render/view.ts build(): rock = rockTexture(th.rockStyle, seed); back wall material uses
  *   backdropTextures(th, seed). View disposes them when the cavern changes.
  *
- * See also: core/palette.ts (Theme), render/view.ts; DESIGN.md "11. Palette and themes".
+ * See also: core/palette.ts (Theme), render/view.ts; CONTRIBUTING.md "11. Palette and themes".
  */
 import * as THREE from "three";
 import { rng } from "../core/random";
@@ -159,7 +159,7 @@ export function rockTexture(style: RockStyle, seed: number) {
     return canvasTex(16, (g, r) => (ROCK[style](g, r), bevel(g)), seed);
 }
 
-// ---- Back wall (32 × 16 cells at 16 px a cell) ------------------------------------------------------
+// ---- Back wall (44 × 24 cells at 16 px a cell) ------------------------------------------------------
 
 const BW = 512,
     BH = 256;

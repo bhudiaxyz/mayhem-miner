@@ -25,7 +25,7 @@
  *   - Models stand on the origin and face +x; z runs across the body (left / right side).
  *   - Each part is at most two meshes (lit + glow), however many voxels it has.
  *
- * See also: render/view.ts (placement, facing, death tumble); DESIGN.md "11. Rendering".
+ * See also: render/view.ts (placement, facing, death tumble); CONTRIBUTING.md "11. Rendering".
  */
 import * as THREE from "three";
 import { COLORS } from "../core/palette";

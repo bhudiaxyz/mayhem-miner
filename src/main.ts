@@ -27,7 +27,7 @@
  *   - window.__game exposes the live Game read-only for browser smoke tests.
  *
  * See also: core/game.ts, render/view.ts, ui/menu.ts, ui/hud.ts, player/input.ts, fx/audio.ts;
- * DESIGN.md "3. Architecture" and "10. UI, menus and progress".
+ * CONTRIBUTING.md "3. Architecture" and "10. UI, menus and progress".
  */
 import "./styles.css";
 import { Game, type GameEvent } from "./core/game";

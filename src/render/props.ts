@@ -21,7 +21,7 @@
  * Usage
  *   render/view.ts uses the geometry; render/preview.ts calls propModel for Help.
  *
- * See also: render/view.ts (build), render/paint.ts (tileTextures); DESIGN.md "10.1 Screens".
+ * See also: render/view.ts (build), render/paint.ts (tileTextures); CONTRIBUTING.md "10.1 Screens".
  */
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";

@@ -28,7 +28,7 @@
  *   - Extra life every 10,000 points. After cavern 20 the run continues into generated caverns.
  *   - Guardian speed follows the difficulty curve (core/difficulty.ts); sprinters go faster.
  *
- * See also: core/physics.ts, world/generate.ts (cavernFor), render/view.ts; DESIGN.md "8. Rules".
+ * See also: core/physics.ts, world/generate.ts (cavernFor), render/view.ts; CONTRIBUTING.md "8. Rules".
  */
 import { difficulty } from "./difficulty";
 import { cavernFor } from "../world/generate";

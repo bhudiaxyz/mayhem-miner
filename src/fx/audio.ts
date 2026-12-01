@@ -26,7 +26,7 @@
  *   - Before unlock() every call is a silent no-op (browsers block audio until a gesture).
  *   - Timing uses the audio clock, so the beat stays steady when frames hitch.
  *
- * See also: main.ts (event routing), core/game.ts (GameEvent); DESIGN.md "14. Audio".
+ * See also: main.ts (event routing), core/game.ts (GameEvent); CONTRIBUTING.md "14. Audio".
  */
 export const sfx = {
     jump: () => tone(380, 0.16, "square", 0.05, 760),
