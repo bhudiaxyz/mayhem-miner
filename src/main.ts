@@ -32,7 +32,7 @@
 import "./styles.css";
 import { Game, type GameEvent } from "./core/game";
 import { applyUiColors, COLORS } from "./core/palette";
-import { markHelpSeen, record, save } from "./core/save";
+import { markHelpSeen, record, recordClear, save, setRelaxed } from "./core/save";
 import { isMuted, setMusicIntensity, sfx, toggleMute, unlock } from "./fx/audio";
 import { clearInput, HELP, isTouch, pollPads, readInput, setPadHandler, setupInput } from "./player/input";
 import { detectTier, Governor, TIER_SETTINGS, type TierSettings } from "./render/tier";
@@ -77,6 +77,8 @@ let game: Game | null = null;
 let paused = false;
 let startN = 0;
 let shownN = -1;
+/** The iris is closing on the portal; open it on the next cavern's start. */
+let irisClosed = false;
 let last = performance.now();
 
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel)!;
@@ -133,6 +135,7 @@ async function startup() {
 }
 
 function showMenu() {
+    iris(false);
     game = null;
     paused = false;
     body.classList.remove("playing");
@@ -148,6 +151,11 @@ function showMenu() {
         { label: "New game", action: () => (save.seenHelp ? startRun(0) : howTo(() => startRun(0))) },
         { label: "Cavern select", disabled: save.reached === 0, action: cavernSelect },
         { label: "How to play", action: () => howTo() },
+        {
+            label: save.relaxed ? "Mode: Relaxed" : "Mode: Classic",
+            hint: save.relaxed ? "More air, slower creatures" : "",
+            action: () => (setRelaxed(!save.relaxed), showMenu()),
+        },
         { label: isMuted() ? "Sound: off" : "Sound: on", action: () => (toggleMute(), showMenu()) },
     ]);
 }
@@ -155,7 +163,7 @@ function showMenu() {
 function cavernSelect() {
     showSheet({
         title: "Cavern select",
-        body: cavernSelectBody(save.reached, (n) => (closeSheet(), startRun(n))),
+        body: cavernSelectBody(save.reached, save.clears, (n) => (closeSheet(), startRun(n))),
         actions: [{ label: "Back", kbd: "Esc", action: closeSheet }],
     });
 }
@@ -182,10 +190,22 @@ function bindings() {
     return `<dl class="bindings">${HELP.map(([k, a]) => `<dt>${k}</dt><dd>${a}</dd>`).join("")}</dl>`;
 }
 
+function iris(closed: boolean, px?: number, py?: number) {
+    const el = $("#iris");
+    if (px !== undefined && py !== undefined) {
+        const p = view.toScreen(px, py);
+        el.style.setProperty("--iris-x", `${p.x}px`);
+        el.style.setProperty("--iris-y", `${p.y}px`);
+    }
+    el.classList.toggle("closed", closed);
+    irisClosed = closed;
+}
+
 function startRun(n: number) {
     unlock();
+    iris(false);
     startN = n;
-    game = new Game(n);
+    game = new Game(n, { relaxed: save.relaxed });
     game.onEvent = onEvent;
     shownN = -1;
     paused = false;
@@ -215,17 +235,26 @@ function onEvent(e: GameEvent) {
     if (e === "die") {
         view.burst(mx, my, COLORS.helmet, 50, 6);
         view.burst(mx, my, COLORS.overalls, 40, 5);
+        view.shake(0.35);
         navigator.vibrate?.(120);
     }
-    if (e === "crumble") view.burst(mx, m.y + 16, 0xc0a080, 10, 2);
+    if (e === "crumble") (view.burst(mx, m.y + 16, 0xc0a080, 10, 2), view.shake(0.06));
     if (e === "land" || e === "jump") view.burst(mx, m.y + 16, COLORS.dust, e === "land" ? 8 : 5, 1.4, 1);
     if (e === "lever") message("Somewhere, doors grind open…");
     if (e === "extra") message("Extra life!");
-    if (e === "complete") record(g.score, g.n + 1);
+    if (e === "complete") {
+        record(g.score, g.n + 1);
+        if (recordClear(g.n, g.time, g.air)) message(`Best time! ${clock(g.time)}`);
+    }
     if (e === "over") {
         record(g.score, g.n);
         showPause("over");
     }
+}
+
+/** Seconds as m:ss.s (clear times). */
+function clock(s: number) {
+    return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
 }
 
 function showPause(kind: "pause" | "over") {
@@ -292,6 +321,11 @@ function frame(now: number) {
     if (game) {
         if (!paused) game.update(dt, readInput());
         else pollPads();
+        // Bonus paid out: close the iris on the portal over the last 0.6 s before the next cavern.
+        if (game.phase === "complete" && game.air <= 0 && !irisClosed) {
+            const p = game.cavern.portal;
+            iris(true, p.c * 8 + 8, p.r * 8 + 8);
+        }
         if (game.n !== shownN) {
             shownN = game.n;
             governor.reset();
@@ -301,11 +335,23 @@ function frame(now: number) {
                 /[<>]/.test(c.tiles) && "conveyors",
                 c.levers.length && "a lever",
             ].filter(Boolean);
-            showIntro(game.n, c.name, [`${c.crystals.length} crystals`, `${c.air} s of air`, ...feats].join(" · "));
+            const best = save.clears[game.n];
+            showIntro(
+                game.n,
+                c.name,
+                [
+                    `${c.crystals.length} crystals`,
+                    `${game.airMax} s of air`,
+                    ...feats,
+                    game.relaxed ? "Relaxed" : best ? `best ${clock(best.time)}` : "",
+                ]
+                    .filter(Boolean)
+                    .join(" · ")
+            );
             record(game.score, game.n);
         }
         drawHud(game, save.best);
-        const f = game.air / game.cavern.air;
+        const f = game.air / game.airMax;
         setMusicIntensity(game.phase === "play" ? (0.4 - f) / 0.4 : 0);
     } else {
         pollPads();
@@ -313,6 +359,8 @@ function frame(now: number) {
         if (attract.time > ATTRACT_SECONDS) attract = new Game((attract.n + 1) % 20, { demo: true });
     }
     view.sync(game ?? attract, game && paused ? 0 : dt);
+    // A new cavern is drawn: open the iris on the miner's start.
+    if (irisClosed && game && game.phase === "play") iris(false, game.miner.x + 4, game.miner.y + 8);
 }
 
 function inMenu() {

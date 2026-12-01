@@ -13,7 +13,8 @@
  *   - renderButtons(host, actions): the shared button row builder (sheets and pause).
  *   - menuNav(dx, dy) / menuSelect() / menuBack(): arrows and gamepad d-pad / stick / A / B
  *     move focus spatially through the top-most menu and press the focused control.
- *   - cavernSelectBody(reached, onPick): a grid of caverns 1 .. reached + 1 with names.
+ *   - cavernSelectBody(reached, clears, onPick): a grid of caverns 1 .. reached + 1 with names
+ *     and, once cleared in Classic mode, the best time and most air left.
  *   - howToBody(controls) / wireHowTo(): How to play as four pages with a pager: the rules
  *     (HOWTO), the controls, "Obstacles & dangers" and "Who's down here". The last two are
  *     carousels: one animated preview (render/preview.ts) at a time, ◀ ▶ to step through.
@@ -147,13 +148,19 @@ export function menuBack() {
     return true;
 }
 
-export function cavernSelectBody(reached: number, onPick: (n: number) => void) {
+export function cavernSelectBody(
+    reached: number,
+    clears: Record<string, { time: number; air: number }>,
+    onPick: (n: number) => void
+) {
     const grid = document.createElement("div");
     grid.className = "cavern-grid";
     for (let n = 0; n <= reached; n++) {
         const b = document.createElement("button");
         b.type = "button";
-        b.innerHTML = `<b>${n + 1}</b><span>${esc(cavernFor(n).name)}</span>`;
+        const c = clears[n];
+        const best = c ? `<small>${c.time.toFixed(1)} s · ${Math.round(c.air)} s air</small>` : "";
+        b.innerHTML = `<b>${n + 1}</b><span>${esc(cavernFor(n).name)}${best}</span>`;
         b.addEventListener("click", () => onPick(n));
         grid.append(b);
     }

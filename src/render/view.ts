@@ -51,7 +51,7 @@ import { rng } from "../core/random";
 import { H, W, type Cavern, type Guardian } from "../world/caverns";
 import { Effects } from "../fx/effects";
 import type { TierSettings } from "./tier";
-import { backdropTextures, rockTexture, seedOf, tileTextures } from "./paint";
+import { backdropTextures, rockTexture, seedOf, silhouetteTexture, tileTextures } from "./paint";
 import { crumbleGeometry, crumbleStripGeometry } from "./props";
 import { guardianModel, minerModel, TORCH_GLOW, type Character, type Miner, type Mode } from "./characters";
 
@@ -64,6 +64,19 @@ const TUMBLE = 0.8;
 /** How far (world units) the camera drifts toward the miner, for parallax. */
 const DRIFT_X = 0.4,
     DRIFT_Y = 0.25;
+/**
+ * Portrait phones: when the whole cavern would draw under FOLLOW_BELOW px a cell, the camera
+ * shows FOLLOW_VIEW cells across instead and pans after the miner.
+ */
+const FOLLOW_BELOW = 12;
+const FOLLOW_VIEW = 26;
+/** Camera shake: seconds it decays over (death, crumbling ledges). */
+const SHAKE_TIME = 0.3;
+/** Each crystal glints about once per this many seconds. */
+const SPARKLE_EVERY = 1.6;
+/** How far behind the blocks the back wall sits (the silhouette layer hangs in between). */
+const WALL_GAP = 0.6;
+const SPARKLE = hdr(0xffffff, 2.6);
 const REDUCED_MOTION = matchMedia("(prefers-reduced-motion: reduce)").matches;
 /** Facing angles: a turn eases from one to the other through facing the camera. */
 const FACE_R = -0.45,
@@ -102,6 +115,13 @@ export class View {
     private camBase = new THREE.Vector3();
     private camLook = new THREE.Vector3();
     private camDrift = new THREE.Vector3();
+    private camAim = new THREE.Vector3();
+    /** Portrait follow: on, and the camera's current pan centre (x). */
+    private follow = false;
+    private camX = W / 2;
+    private snapCam = true;
+    private shakeAmp = 0;
+    private shakeT = 0;
     private level = new THREE.Group();
     private built: Cavern | null = null;
     private tex = tileTextures();
@@ -243,8 +263,9 @@ export class View {
         this.camera.aspect = aspect;
         // Frame the cavern plus room for the HUD bars above and below.
         const tan = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
-        const needH = H + 3.6,
-            needW = W + 1;
+        const needH = H + 3.6;
+        this.follow = w / (W + 1) < FOLLOW_BELOW;
+        const needW = this.follow ? FOLLOW_VIEW : W + 1;
         const dist = Math.max(needH / 2 / tan, needW / 2 / (tan * aspect));
         this.camBase.set(W / 2, H / 2 + dist * 0.06, dist);
         this.camLook.set(W / 2, H / 2 - 0.1, 0);
@@ -346,6 +367,20 @@ export class View {
         this.effects.clear();
     }
 
+    /** Client (CSS px) position of a game-pixel point, as last drawn (the iris centre). */
+    toScreen(px: number, py: number) {
+        const v = new THREE.Vector3(px / 8, H - py / 8, 0).project(this.camera);
+        const r = this.renderer.domElement.getBoundingClientRect();
+        return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+    }
+
+    /** A short camera shake (world units), off under prefers-reduced-motion. */
+    shake(amount: number) {
+        if (REDUCED_MOTION) return;
+        this.shakeAmp = Math.max(this.shakeAmp * (this.shakeT / SHAKE_TIME), amount);
+        this.shakeT = SHAKE_TIME;
+    }
+
     burst(px: number, py: number, color: number, n: number, speed = 4, gravity?: number) {
         this.effects.burst(px / 8, H - py / 8, hdr(color, 2.2), n, speed, gravity);
     }
@@ -394,6 +429,16 @@ export class View {
                 m.rotation.z = Math.sin(t * 0.9 + i * 1.3) * 0.22;
             }
             m.position.y = (m.userData.y as number) + Math.sin(t * 3 + i) * 0.06;
+            // Now and then a glint: one bright, slow spark off the gem.
+            if (!REDUCED_MOTION && dt > 0 && Math.random() < dt / SPARKLE_EVERY)
+                this.effects.burst(
+                    m.position.x + (Math.random() - 0.5) * 0.3,
+                    m.position.y + (Math.random() - 0.3) * 0.4,
+                    SPARKLE,
+                    1,
+                    0.25,
+                    0
+                );
             const cyc = COLORS.crystalCycle;
             const mat = m.material as THREE.MeshStandardMaterial;
             mat.color.copy(hdr(cyc[(Math.floor(t * 8) + i) % cyc.length], CRYSTAL_GLOW));
@@ -443,7 +488,7 @@ export class View {
         if (show) {
             x = lerp(m.px, m.x, a) / 8 + 0.5;
             y = H - lerp(m.py, m.y, a) / 8 - 2;
-            let s = g.phase === "complete" ? Math.max(0.05, g.air / g.cavern.air) : 1;
+            let s = g.phase === "complete" ? Math.max(0.05, g.air / g.airMax) : 1;
             mg.rotation.y += ((m.face > 0 ? FACE_R : FACE_L) - mg.rotation.y) * turn;
             mg.rotation.z = 0;
             // 1 normally; fades through a death tumble and gutters on low air. Drives glow and torch.
@@ -480,7 +525,7 @@ export class View {
             const land = Math.min(1, Math.max(0, 1 - (t - this.landAt) / LAND_SQUASH));
             this.miner.pose({ dt, t, phase: walk * STRIDE, mode, land });
             // Low air: the lamp dims and (motion allowing) gutters.
-            const f = g.air / g.cavern.air;
+            const f = g.air / g.airMax;
             if (g.phase === "play" && f < 0.2)
                 power *= (0.45 + 2.75 * f) * (REDUCED_MOTION ? 1 : 0.75 + 0.25 * Math.sin(t * 31) * Math.sin(t * 7.7));
             this.lamp.position.set(x + m.face * 0.3, y + 1.9 * SPRITE, 1.4);
@@ -499,14 +544,35 @@ export class View {
         this.torch.color.copy(this.lamp.color);
 
         // Camera drifts a little toward the miner so the diorama shows its depth.
+        const d = this.camDrift;
         if (!REDUCED_MOTION) {
             const k = 1 - Math.exp(-dt * 2);
-            const d = this.camDrift;
             d.x += (((x - W / 2) / (W / 2)) * DRIFT_X - d.x) * k;
             d.y += (((y - H / 2) / (H / 2)) * DRIFT_Y - d.y) * k;
-            this.camera.position.copy(this.camBase).add(d);
-            this.camera.lookAt(this.camLook);
         }
+        // Portrait follow: pan (camera and aim together) to keep the miner in view, clamped to
+        // the cavern; a new cavern snaps rather than sweeps.
+        const half = FOLLOW_VIEW / 2 - 0.5;
+        const tx = this.follow && show ? Math.min(W - half, Math.max(half, x)) : W / 2;
+        this.camX = this.snapCam ? tx : this.camX + (tx - this.camX) * (1 - Math.exp(-dt * 4));
+        this.snapCam = false;
+        // Shake: a decaying random offset, also applied to camera and aim (no rotation).
+        let sx = 0,
+            sy = 0;
+        if (this.shakeT > 0) {
+            this.shakeT = Math.max(0, this.shakeT - dt);
+            const k = this.shakeAmp * (this.shakeT / SHAKE_TIME) ** 2;
+            sx = (Math.random() - 0.5) * 2 * k;
+            sy = (Math.random() - 0.5) * 2 * k;
+        }
+        const pan = this.camX - W / 2 + sx;
+        this.camera.position.copy(this.camBase).add(d);
+        this.camera.position.x += pan;
+        this.camera.position.y += sy;
+        this.camAim.copy(this.camLook);
+        this.camAim.x += pan;
+        this.camAim.y += sy;
+        this.camera.lookAt(this.camAim);
 
         this.effects.update(dt);
         if (!this.lost) this.composer.render();
@@ -514,6 +580,7 @@ export class View {
 
     private build(cv: Cavern, n: number) {
         this.built = cv;
+        this.snapCam = true;
         this.effects.clear();
         this.level.traverse((o) => {
             const mesh = o as THREE.Mesh;
@@ -544,9 +611,11 @@ export class View {
         const shadows = (o: THREE.Object3D) => ((o.castShadow = o.receiveShadow = this.ts.shadowMap > 0), o);
         const jitter = rng(n * 31 + 7);
 
-        // Backdrop: copper bars and faint brickwork, plus a dark surround for wide screens.
+        // Backdrop: copper bars and faint brickwork, plus a dark surround for wide screens. It
+        // sits WALL_GAP behind the blocks (a touch larger, so the border rock still hides its
+        // edges), with a layer of rock silhouettes hanging between: depth by overlap and shadow.
         const back = new THREE.Mesh(
-            new THREE.PlaneGeometry(W, H),
+            new THREE.PlaneGeometry(W + 1, H + 1),
             new THREE.MeshStandardMaterial({
                 map: backTex.map,
                 color: new THREE.Color().setScalar(BACKDROP_BRIGHTNESS),
@@ -556,9 +625,17 @@ export class View {
                 roughness: 1,
             })
         );
-        back.position.set(W / 2, H / 2, -DEPTH / 2 - 0.02);
+        back.position.set(W / 2, H / 2, -DEPTH / 2 - WALL_GAP);
         back.receiveShadow = this.ts.shadowMap > 0;
         this.level.add(back);
+        const silTex = silhouetteTexture(th.rock, seed, W, H);
+        this.cavernTex.push(silTex);
+        const sil = new THREE.Mesh(
+            new THREE.PlaneGeometry(W, H),
+            new THREE.MeshBasicMaterial({ map: silTex, transparent: true, depthWrite: false })
+        );
+        sil.position.set(W / 2, H / 2, -DEPTH / 2 - 0.02);
+        this.level.add(sil);
 
         const blocks = (list: number[], geo: THREE.BufferGeometry, mat: THREE.Material, y: number, color: number) => {
             const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length));

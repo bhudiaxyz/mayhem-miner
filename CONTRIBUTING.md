@@ -187,6 +187,8 @@ The jump table is `[-4,-4,-4,-3,-3,-3,-3,-2,-2,-2,-1,-1, 0,0, 1,1,2,2,2,3,3,3,3,
 - A gap of **up to three cells** at the same height can be crossed.
 - Walking or jumping down **one tier** (56 px + up to 32 px of rise) is survived; two tiers kill.
 
+**Coyote time**: walking off an edge sets `coy = COYOTE` (3 ticks, 75 ms). While it lasts, a jump still takes off from wherever the body has fallen to, with the apex left at the edge (so fall damage is unchanged). It forgives a late press on touch screens; a well-timed jump is unaffected.
+
 ### 5.3 Overlap tests
 
 | Test                          | Rectangle                                                          |
@@ -203,7 +205,7 @@ The jump table is `[-4,-4,-4,-3,-3,-3,-3,-2,-2,-2,-1,-1, 0,0, 1,1,2,2,2,3,3,3,3,
 
 `solve(cavern)` answers "can every crystal, every lever and the portal be touched?" by **breadth-first search over miner states**, using `stepBody()` itself as the transition function.
 
-- **State** is `(x, y, mode, t, dir, apex)`, packed into one number for a `Set`. **Grounded states are normalised**: `t`, `dir` and `apex` don't affect the future of a grounded body, so they're zeroed, which collapses most duplicates.
+- **State** is `(x, y, mode, t, dir, coy, apex)`, packed into one number for a `Set`. Airborne states try only one input (the jump is committed) except during coyote time, when a late jump is still possible. **Grounded states are normalised**: `t`, `dir` and `apex` don't affect the future of a grounded body, so they're zeroed, which collapses most duplicates.
 - **Branching**: grounded states try six inputs (idle, left, right, jump, jump-left, jump-right); airborne states try one, because a committed jump ignores input.
 - **Pruning**: successors that die (fatal fall) or touch spikes are dropped.
 - **Recording**: each dequeued state marks any crystal, lever or the portal it overlaps.
@@ -256,13 +258,13 @@ Bands 1–2 are the hand-built caverns, whose authored layouts already rise in c
 
 1. **Tiers** on map rows 16 and 9 (seven rows apart: a jump's headroom). Each is a run of segments 5–12 cells long separated by 2–4 cell gaps. A segment is a crumbling ledge (`crumble`), a conveyor (`conveyor`), rock (6%) or a plain ledge. The walkers' segments are chosen here; then short **steps** (2–4 cells, 5–11 cell gaps) go on rows 20, 13 and 6, skipping any spot inside a walker's headroom.
 2. **Start** in a randomly chosen bottom corner (column 1 or 28). Later steps keep spikes and lifts at least four columns away from it.
-3. **Pillars**: `pillars` three-row rock columns hanging under random upper segments, which block walking and force new routes.
+3. **Pillars**: `pillars` three-row rock columns hanging under random upper segments, which block walking and force new routes. Then one of `LAYOUTS` (weighted): **open** (as is), **shaft** (a 2-cell rock column from the upper tier to the floor, crossed over the top), **vault** (a full-height wall with a door at upper-tier height, a lever on the start side, start on the left and the portal beyond the wall), or **bridge** (the middle third of the lower tier becomes one long crumbling ledge).
 4. **Spikes**: `floorSpikes` on the floor, and on the middle of long plain ledges (`ledgeSpikes`).
 5. **Portal**: candidate spots are any 2 × 2 of air resting on a non-crumbling segment, or floor spots more than 12 columns from the start. One is chosen among those more than 14 cells (Manhattan) from the start.
 6. **Crystals**: `crystals` (+0–1), each on a cell just above a segment (sometimes one cell higher, which needs a jump), at least three cells from any other crystal in the same row and never inside the portal.
 7. **Guardians**: `walkers` on segments of five or more cells, `lifts` in open columns, and `fliers` on rows 6–8 (from 31). Then `sprinters` of them (from 41, seeded) get `speed = SPRINT`.
 
-Names come from the same seeded stream: an adjective and a mining noun, for example "Sunken Winze" or "Copper Heading". Air follows `air`. Results are memoised per `n`, so restarts and the cavern select list are free. Generating caverns 20–109 takes about 1.3 s in total under Node, roughly 15 ms each including retries, so a fresh cavern costs a fraction of a frame budget at load.
+Names come from the same seeded stream: an adjective and a mining noun, for example "Sunken Winze" or "Copper Heading". Air follows `air`. Results are memoised per `n`, so restarts and the cavern select list are free. Generating caverns 20–109 takes about 3 s in total under Node, roughly 32 ms each including retries, so a fresh cavern costs a fraction of a frame budget at load.
 
 ## 8. Game rules (`core/game.ts`)
 
@@ -293,6 +295,7 @@ Guardians keep moving in every phase, so the cavern stays alive behind dialogs. 
 - Three lives; a death spends one and **reloads the cavern in full**: crystals, crumbled ledges, doors and guardian positions all reset. `load(n, cavern)` reuses the same `Cavern` object, which also tells the view nothing needs rebuilding.
 - Points: 100 per crystal, plus 20 per second of air left at the portal. An **extra life every 10,000 points** (`extra` event).
 - The pause menu's **Restart cavern** calls `die()`: it costs a life, so it can't be used to dodge the air clock for free.
+- **Relaxed** mode (`new Game(n, { relaxed })`, chosen on the main menu and saved): `RELAXED_AIR` (1.5) × the air and `RELAXED_SPEED` (0.8) × the guardian speed. `airMax` is the air a cavern started with; the HUD, lamp and music read fractions of it.
 - Positions from the previous tick (`px`, `py`) are kept on the miner and every guardian for interpolation; `alpha` is the fraction of a tick since the last one.
 
 ## 9. Rendering (`render/view.ts`, `fx/effects.ts`)
@@ -301,6 +304,9 @@ Guardians keep moving in every phase, so the cavern stays alive behind dialogs. 
 
 - Game pixels map to world units as `x / 8` and `16 − y / 8`: one cell is one unit, and y flips so up is up. Blocks are 1 × 1 × 1.2 deep (`DEPTH`), centred on z = 0.
 - **Camera**: perspective, 30° FOV, fixed. `resize()` computes the distance that fits **(44 + 1) × (24 + 3.6)** units into the host element (the extra height is room for the HUD bars), whichever axis is tighter. It raises the camera by 6% of that distance and looks back down at the centre, so ledge tops read as surfaces. That tilt would lift the picture a few pixels, so it then projects the cavern's top and bottom edges (front and back faces) and applies a vertical view offset (`setViewOffset`, a pure 2D shift) that centres the cavern exactly in `#app`, in either orientation; `#app` itself is centred by mirrored gutters (§10.3). In play the camera **drifts** up to 0.4 × 0.25 units toward the miner (eased, off under `prefers-reduced-motion`), so the diorama shows its depth.
+- **Portrait follow**: when the whole cavern would draw under `FOLLOW_BELOW` (12) px a cell (portrait phones), `resize()` frames `FOLLOW_VIEW` (26) cells across instead and `sync()` pans camera and aim together after the miner, clamped to the cavern and snapped on a new cavern. Tablets and landscape show the whole cavern.
+- **Shake**: `shake(amount)` adds a decaying random offset to camera and aim for `SHAKE_TIME` (0.3 s): 0.35 units on a death, 0.06 when a ledge gives way. Off under `prefers-reduced-motion`.
+- **Depth**: the back wall sits `WALL_GAP` (0.6) behind the blocks, slightly oversized so the border rock hides its edges, with a transparent layer of rock silhouettes (`paint.ts` `silhouetteTexture`: stalactites, stalagmites, faint columns, in the theme's rock colour) hanging in between.
 - The canvas fills **`#app`, whose size CSS decides** (§10.3). A `ResizeObserver` on `#app` reframes the camera whenever the layout changes, including rotation and the touch strip appearing.
 - **Lights**: a hemisphere light (cool sky, warm ground), a key directional light from upper left, and the **helmet lamp**, a warm point light riding just ahead of the miner's head that lights the surrounding rock as he moves; it blinks red once a fall is already fatal, and dims and gutters under 20% air. A **portal light** in the theme glow lights the cavern around the portal once it opens. On high tiers the key light casts PCF shadows (2048² or 1024², a ±20-unit frustum) from blocks, spikes, guardians and the miner onto the back wall.
 - **What glows**: ACES Filmic tone mapping, and "neon" materials use `toneMapped: false` with HDR colours (channels above 1), so only they cross the bloom threshold (0.85). They are the crystals, edge strips, the open portal, the lamp, guardian eyes, the lever knob and sparks.
@@ -351,7 +357,7 @@ All characters face +x with their feet at the origin. The miner, guardians and c
 - **Interpolation**: the miner and guardians are drawn at `lerp(previous tick, current tick, game.alpha)`. The game moves in whole pixels at 40 Hz but looks smooth at 60–120 Hz.
 - **Crumbling ledges** sink and thin with wear (`scale.y = 1 − 0.8 · wear`) and shake slightly. Once gone they are scaled to zero.
 - **Doors** hide once opened; the **lever** arm flips.
-- **Crystals** spin, bob and **flash**: their colour steps through `COLORS.crystalCycle` at 8 Hz, each offset by its index. Taken ones hide.
+- **Crystals** spin, bob, tumble a little on the other two axes (motion allowing) and **flash**: their colour steps through `COLORS.crystalCycle` at 8 Hz, each offset by its index. They are flat-shaded lit facets glowing through emissive, so the turn catches the light. About once per `SPARKLE_EVERY` (1.6 s) each throws a single slow glint spark. Taken ones hide.
 - **Portal**: dark grey while closed; once open, the frame pulses in the theme glow and the core cycles colours.
 - **Conveyor** textures scroll at 1.2 tiles/s in their belt direction.
 - **Miner**: hidden in demo; on a death it hops, spins and shrinks away over 0.8 s (`TUMBLE`) of the `dead` pause; during `complete` it shrinks as the air drains, as if drawn into the portal. The leg swing uses distance walked interpolated to the drawn position. While a fall is already fatal (`y − apex > FALL_LIMIT`) it flails.
@@ -373,20 +379,21 @@ Plain DOM over the canvas, styled by `styles.css`. Everything is ordinary button
 ### 10.1 Screens
 
 - **Splash** (`#boot`, after thrust-force's, rethemed): a dark cavern with drifting copper bars and twinkling crystal glints; an emblem of the portal arch on a glowing ledge with a crystal bobbing and shimmering inside it and air bubbles rising; the title, a crystal-studded rule and the tagline. Below them the **air gauge** is the loading bar: it fills one boot stage at a time while the tip line names the stage (§15.1), so slow and older devices show steady progress rather than a frozen page. Inline critical CSS in `index.html` keeps the page dark and the dialogs hidden in the moment before `styles.css` (which loads with the JS) arrives.
-- **Main menu**: once booted (`#boot.ready`) the gauge gives way to the menu and the splash turns translucent over the live attract cavern: **Continue** (the deepest cavern reached, fresh lives and score), **New game** (How to play first on the first run), **Cavern select** (every cavern reached so far, by name), **How to play**, **Sound**. On short screens the emblem and tagline hide and the menu wraps into two columns, so every item stays on screen (the smoke test asserts this).
+- **Main menu**: once booted (`#boot.ready`) the gauge gives way to the menu and the splash turns translucent over the live attract cavern: **Continue** (the deepest cavern reached, fresh lives and score), **New game** (How to play first on the first run), **Cavern select** (every cavern reached so far, by name, with its best time and most air left once cleared in Classic), **How to play**, **Mode** (Classic / Relaxed), **Sound**. On short screens the emblem and tagline hide and the menu wraps into two columns, so every item stays on screen (the smoke test asserts this).
 - **Sheets** (`#sheet`, `ui/menu.ts` `showSheet`): one modal dialog for cavern select and How to play, with the device's bindings. How to play has two **carousels** (`carouselsHelp` / `wireCarousels`), each one animated preview at a time with ◀ ▶ buttons, a name, a tag line, a description and a counter:
     - **Who's down here**: Pip, then each creature in the order it arrives, with what it does, the cavern it first appears in, and what to watch for.
     - **Obstacles & dangers**: crystal, portal, crumbling ledge, conveyor belt, spikes, and sealed door with lever, each a small looping diorama from `propModel()` (render/props.ts) built from the game's own geometry and textures. The "from cavern N" tag is read from the hand-built maps, so it stays true if caverns change. A note covers long falls and air.
 
     `render/preview.ts` animates both with **one** small WebGL renderer that exists only while the sheet is open (main.ts `howTo()` starts it and stops it on close, so there's no boot step and no cost during play). Each frame it reads each canvas's `data-preview`, so a carousel only changes the attribute. Models are built on first view and cached, and everything (renderer, geometry, materials, textures, context) is freed on close. The CSS is shared with the pause dialog through `:is(#pause, #sheet)`.
 
-- **Cavern intro card** (`#intro`): for 2.4 s on each cavern load, the number ("Cavern 7 of 20", or "· uncharted" for generated ones), the name, crystal count, air and features (crumbling ledges, conveyors, a lever).
-- **HUD** (`ui/hud.ts`): the cavern name at the top; air bar, score, best, crystals left and lives at the bottom. The air bar blinks red under 20%. It writes to the DOM **only when a value changes**, because identical writes still trigger style recalculation, which shows up as jank on phones. A fading message line announces the portal opening, doors and extra lives.
+- **Cavern intro card** (`#intro`): for 2.4 s on each cavern load, the number ("Cavern 7 of 20", or "· uncharted" for generated ones), the name, crystal count, air and features (crumbling ledges, conveyors, a lever), and the best time (or "Relaxed").
+- **HUD** (`ui/hud.ts`): the cavern name at the top; air bar, score, best, crystals left and lives at the bottom. The air bar blinks red under 20%, and a red-black vignette (`#vignette`) deepens over the cavern's edges as the last 20% runs out. It writes to the DOM **only when a value changes**, because identical writes still trigger style recalculation, which shows up as jank on phones. A fading message line announces the portal opening, doors and extra lives.
+- **Cavern transition** (`#iris`): once the air bonus is paid out, an iris closes on the portal over the last 0.6 s, then opens on the next cavern's start (it also covers the build hitch). The radius animates through a registered `--iris-r` property; under `prefers-reduced-motion` the iris is hidden.
 - **Pause and game over** (`#pause`): Resume (Esc), Restart cavern (R), Sound (M), Main menu (Q), with the device's bindings. As the **game-over** card (`data-kind="over"`) it shows score, best and the cavern reached, with **Play again** from the same starting cavern.
 
 ### 10.2 Progress (`core/save.ts`)
 
-One JSON record in `localStorage['mm-save']`: `best`, `reached` (the deepest cavern index) and `seenHelp`. Loading merges over defaults, so new fields never break an old save, and every read and write is try/caught (private mode, quota). Progress is recorded on each cavern load, on completion and at game over. Mute lives separately in `localStorage['mm-muted']`.
+One JSON record in `localStorage['mm-save']`: `best`, `reached` (the deepest cavern index), `seenHelp`, `relaxed` (the mode) and `clears` (per cavern: fastest clear and most air left, Classic only, so bests stay comparable; a new best time shows a message). Loading merges over defaults, so new fields never break an old save, and every read and write is try/caught (private mode, quota). Progress is recorded on each cavern load, on completion and at game over. Mute lives separately in `localStorage['mm-muted']`.
 
 ### 10.3 Layout across devices
 
@@ -505,15 +512,15 @@ Then the gauge reads full ("Ready"), the loop starts and the main menu shows. An
 
 ### 15.3 Run flow and events
 
-`startRun(n)` unlocks audio, creates `Game(n)`, hides the splash, shows the HUD, sets `body.playing` (which reveals the touch controls and their layout inset) and, on touch devices, requests full screen. `onEvent` routes events (§3). On `over` it records progress and opens the game-over card. A hidden tab or lost focus pauses a running game and releases held keys. `window.__game` is a read-only getter for the smoke test.
+`startRun(n)` unlocks audio, creates `Game(n, { relaxed })`, hides the splash, shows the HUD, sets `body.playing` (which reveals the touch controls and their layout inset) and, on touch devices, requests full screen. `onEvent` routes events (§3). On `over` it records progress and opens the game-over card. A hidden tab or lost focus pauses a running game and releases held keys. `window.__game` is a read-only getter for the smoke test.
 
 ## 16. Checks and tooling
 
 - **`npm run check`** (`scripts/check.ts`, Node's native TypeScript; `ts-resolve.mjs` adds `.ts` to extensionless imports) asserts:
     1. There are 20 hand-built caverns; each parses to 44 × 24, starts on solid ground, has at least five crystals, no guardian sweeping within two cells of the start, headroom over every walker's patrol, and **the solver reaches every crystal, every lever and the portal**. It prints per-cavern crystal, guardian and state counts with timings.
     2. Generated caverns 20–109 are produced, have at least five crystals, solve, and round-trip through the parser. The difficulty curve never eases from one cavern to the next, saturates at cavern 100, keeps band 1 gentle and steps up each band; no fliers before cavern 31, no sprinters before 41, and both do appear in their band.
-    3. Movement: a standing jump rises exactly `JUMP_RISE` (32 px, inside `HEADROOM`) and lands where it started; a belt carries you and walking against it holds still; an eleven-cell drop is survived and a twelve-cell drop kills. A creature walking at you can be jumped and landed beyond.
-    4. Rules, on small lab caverns: crystals score and the last one opens the portal; the portal completes the cavern, air is paid out as bonus and the next cavern loads; crumbling ledges give way; levers open doors; spikes, guardians and running out of air kill; deaths spend lives and the last one ends the game; an extra life arrives at 10,000.
+    3. Movement: a standing jump rises exactly `JUMP_RISE` (32 px, inside `HEADROOM`) and lands where it started; a belt carries you and walking against it holds still; an eleven-cell drop is survived and a twelve-cell drop kills. A creature walking at you can be jumped and landed beyond. A late jump within `COYOTE` ticks of walking off an edge takes off; one tick later it doesn't.
+    4. Rules, on small lab caverns: crystals score and the last one opens the portal; the portal completes the cavern, air is paid out as bonus and the next cavern loads; crumbling ledges give way; levers open doors; spikes, guardians and running out of air kill; deaths spend lives and the last one ends the game; an extra life arrives at 10,000; Relaxed games get more air and slower creatures. Among generated caverns at least five are lever vaults, each with a reachable lever.
     5. Voxel characters: the face builder emits only air-facing faces and puts glowing voxels in their own set.
 - **`python scripts/smoke.py [out_dir]`**: Playwright (Chromium on SwiftShader) against `npm run preview` at `?tier=low`, on a 1280 × 720 desktop, a 412 × 860 portrait touch phone and an 860 × 412 landscape touch phone. Each run boots to the menu with every item on screen, starts a new game, walks (keyboard, or by dragging the touch joystick; the jump button presses and releases), jumps (desktop), pauses and resumes, with no page errors. Screenshots go to `shots/` (git-ignored). Software GL is slow, so the checks poll `window.__game` instead of sleeping.
 - **`npm run typecheck`** and **`npm run format`** (Prettier with the repo's `.prettierrc`).
@@ -543,6 +550,10 @@ npm run preview    # serve dist/ (then: python scripts/smoke.py)
 | `JUMP`                       | `core/physics.ts`      | 26 ticks, 32 px high               | jump height, length and timing             |
 | `FALL_SPEED`                 | `core/physics.ts`      | 4 px/tick                          | straight fall speed                        |
 | `FALL_LIMIT`                 | `core/physics.ts`      | 88 px (11 cells)                   | longest survivable fall, from the apex     |
+| `COYOTE`                     | `core/physics.ts`      | 3 ticks (75 ms)                    | late-jump grace after walking off an edge  |
+| `RELAXED_AIR`, `_SPEED`      | `core/game.ts`         | 1.5 × air, 0.8 × speed             | Relaxed mode                               |
+| `FOLLOW_BELOW`, `FOLLOW_VIEW` | `render/view.ts`      | 12 px a cell; 26 cells across      | portrait follow camera                     |
+| `SHAKE_TIME`, `SPARKLE_EVERY` | `render/view.ts`      | 0.3 s; 1.6 s                       | camera shake; crystal glints               |
 | `CRUMBLE_TICKS`              | `core/game.ts`         | 28 ticks (0.7 s)                   | how long a crumbling cell holds you        |
 | `guardianSpeed`              | `core/difficulty.ts`   | 0.5 → 1.15 (bands of 10, to 100)   | guardian px/tick                           |
 | air                          | `parse`, `difficulty`  | (75 − n) × 1.35 (+15); 89 → 54 s   | hand-built; generated                      |

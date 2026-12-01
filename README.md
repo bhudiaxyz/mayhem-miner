@@ -16,7 +16,9 @@ The game is a homage to the early-1980s single-screen platformers, chiefly Matth
 - **Guardians** on fixed patrols: walkers that pace their ledges, fliers that sweep the cavern, and lifts that rise and fall in shafts. Every character is built from voxel cubes and fully rigged: walking, idling, jumping and falling all animate.
 - **Voxel look with an Amiga accent**: chunky 3D blocks, glowing crystals with bloom and a blocky halo when you grab one, copper-bar gradients on the cave walls, and a helmet torch that lights the way ahead.
 - **Synthesised sound and music**: every effect and a chiptune soundtrack, which speeds up as your air runs low, are generated live with WebAudio. There are no audio files.
-- **Extra life every 10,000 points**, a saved best score, and Continue from the deepest cavern you've reached.
+- **Extra life every 10,000 points**, a saved best score, best times and air for every cavern you clear, and Continue from the deepest cavern you've reached.
+- **Relaxed mode** for a gentler run (half as much air again, slower creatures), and a little grace on jumps pressed just after you walk off an edge.
+- **On phones held upright** the camera follows the miner, so the cavern stays big enough to read.
 - **Desktop, tablet and phone alike**: keyboard, touch or gamepad, in either orientation. On touch screens the controls get their own strip or side gutters, so your thumbs never cover the cavern. Rendering quality adapts to the device (override with `?tier=high|mobile-high|mid|low`).
 
 ## Controls
@@ -36,4 +38,4 @@ Setup, architecture and all technical detail are in [CONTRIBUTING.md](CONTRIBUTI
 
 ## License
 
-Released under the [MIT License](LICENSE).
+Released under the [MIT License](LICENSE). _Manic Miner_ is a trademark of its owners; this is an independent, non-commercial homage.  All levels, names, characters, art, sound and music are original and generated in code.

@@ -18,6 +18,10 @@
  *          ledge, a conveyor or rock, with crumble odds rising with depth. Between them, short
  *          steps (2-4 cells) on rows 20, 13 and 6, each 3-4 rows from a tier: one jump up.
  *       2. Rock pillars hanging under random upper-tier segments (block walking, force routes).
+ *          Then one of the LAYOUTS: open (as is); shaft (a 2-cell rock column from the upper
+ *          tier to the floor, crossed over the top); vault (a full-height wall with a door at
+ *          the upper tier, a lever on the start side, the portal beyond); bridge (the middle
+ *          third of the lower tier becomes one long crumbling ledge).
  *       3. Spikes: on the floor away from the start, and on the middle of long ledges.
  *       4. Start in a bottom corner; the portal on a ledge or the floor, far from the start.
  *       5. Crystals on cells just above segments, at least three cells apart in a row.
@@ -75,6 +79,8 @@ const STEPS = [20, 13, 6];
 /** Inner grid: cols 0..IW-1, map rows 1..IH (the floor walk row is IH). */
 const IW = W - 2,
     IH = H - 2;
+/** Layout templates, weighted by repetition (see the header). */
+const LAYOUTS = ["open", "open", "shaft", "vault", "bridge"] as const;
 
 const cache = new Map<number, Cavern>();
 
@@ -148,8 +154,12 @@ function build(n: number, r: () => number): Cavern | null {
             c = c1 + 5 + Math.floor(r() * 7);
         }
 
+    const layout = pick([...LAYOUTS]);
+    // A vault's door wall stands on the right, so the start is on the left.
+    const wall = IW - 12;
+
     // 4 (first, so later steps can keep clear of it). Start in a bottom corner.
-    const sc = r() < 0.5 ? 1 : IW - 2;
+    const sc = layout === "vault" || r() < 0.5 ? 1 : IW - 2;
     set(sc, IH, "S");
     const nearStart = (c: number) => Math.abs(c - sc) < 5;
 
@@ -161,6 +171,23 @@ function build(n: number, r: () => number): Cavern | null {
         if (nearStart(c) || [0, 1, 2].some((k) => overWalk(c, s.row + k))) continue;
         for (let row = s.row; row <= s.row + 2; row++) set(c, row, "#");
     }
+    if (layout === "shaft")
+        for (let row = TIERS[1]; row <= IH; row++) (set((IW >> 1) - 1, row, "#"), set(IW >> 1, row, "#"));
+    if (layout === "vault") {
+        for (let row = 1; row <= IH; row++) set(wall, row, row >= TIERS[1] - 2 && row < TIERS[1] ? "D" : "#");
+        // Ledge on both sides of the door, and a lever on the start side.
+        for (const c of [wall - 2, wall - 1, wall + 1, wall + 2]) if (get(c, TIERS[1]) === ".") set(c, TIERS[1], "=");
+        const near = segs.filter((s) => s.c1 < wall - 2);
+        for (let tries = 0; tries < 20; tries++) {
+            const s = pick(near);
+            const c = s.c0 + Math.floor(r() * (s.c1 - s.c0 + 1));
+            if (get(c, s.row - 1) === "." && get(c, s.row - 2) === ".") {
+                set(c, s.row - 1, "k");
+                break;
+            }
+        }
+    }
+    if (layout === "bridge") for (let c = Math.round(IW / 3); c <= Math.round((2 * IW) / 3); c++) set(c, TIERS[0], "~");
 
     // 3. Spikes.
     for (let i = 0; i < d.floorSpikes; i++) {
@@ -178,7 +205,9 @@ function build(n: number, r: () => number): Cavern | null {
                 spots.push([c, s.row - 2]);
     for (let c = 1; c < IW - 2; c++)
         if (Math.abs(c - sc) > 16 && get(c, IH) === "." && get(c + 1, IH) === ".") spots.push([c, IH - 1]);
-    const far = spots.filter(([c, row]) => Math.abs(c - sc) + Math.abs(row - IH) > 20);
+    const far = spots.filter(
+        ([c, row]) => Math.abs(c - sc) + Math.abs(row - IH) > 20 && (layout !== "vault" || c > wall)
+    );
     if (!far.length) return null;
     const [pc, pr] = pick(far);
     set(pc, pr, "P");

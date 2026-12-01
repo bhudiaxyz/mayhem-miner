@@ -6,8 +6,10 @@
  *   DOM, no three.js, so it runs headless in scripts/check.ts. Rendering reads it, never writes.
  *
  * Operations
- *   - new Game(n, { demo }): starts at cavern n (0-based). Demo games (the title screen's
- *     attract mode) move guardians and flash crystals but have no miner, air or score.
+ *   - new Game(n, { demo, relaxed }): starts at cavern n (0-based). Demo games (the title
+ *     screen's attract mode) move guardians and flash crystals but have no miner, air or
+ *     score. Relaxed games get RELAXED_AIR × the air and RELAXED_SPEED × the guardian speed.
+ *   - airMax: the air this cavern started with (fractions for the HUD, lamp and music).
  *   - update(dt, input): accumulates real time and runs fixed 40 Hz ticks (physics.TICK).
  *   - tick: by phase —
  *       play      air drains; the miner moves (physics.stepBody); crumbling ledges under the
@@ -71,6 +73,9 @@ export const EXTRA_LIFE = 10000;
 export const START_LIVES = 3;
 /** Seconds between a death and the cavern restarting. */
 export const DEAD_PAUSE = 1.6;
+/** Relaxed assist mode: more air, slower creatures. */
+export const RELAXED_AIR = 1.5;
+export const RELAXED_SPEED = 0.8;
 
 export class Game {
     n = 0;
@@ -83,6 +88,7 @@ export class Game {
     miner!: Miner;
     doorsOpen = false;
     air = 0;
+    airMax = 0;
     score = 0;
     lives = START_LIVES;
     phase: Phase = "play";
@@ -91,12 +97,14 @@ export class Game {
     timer = 0;
     deaths = 0;
     readonly demo: boolean;
+    readonly relaxed: boolean;
     onEvent: (e: GameEvent) => void = () => {};
     private acc = 0;
     private nextExtra = EXTRA_LIFE;
 
-    constructor(n = 0, opts: { demo?: boolean } = {}) {
+    constructor(n = 0, opts: { demo?: boolean; relaxed?: boolean } = {}) {
         this.demo = !!opts.demo;
+        this.relaxed = !!opts.relaxed;
         this.load(n);
     }
 
@@ -111,7 +119,7 @@ export class Game {
         return this.acc / TICK;
     }
     get guardianSpeed() {
-        return difficulty(this.n).guardianSpeed;
+        return difficulty(this.n).guardianSpeed * (this.relaxed ? RELAXED_SPEED : 1);
     }
 
     /** Load cavern n; `cv` overrides the cavern itself (a restart reuses the current one). */
@@ -127,7 +135,7 @@ export class Game {
             y = (s.r - 1) * 8;
         this.miner = { x, y, px: x, py: y, mode: "ground", t: 0, dir: 0, apex: y, face: 1, walk: 0 };
         this.doorsOpen = false;
-        this.air = this.cavern.air;
+        this.air = this.airMax = Math.round(this.cavern.air * (this.relaxed ? RELAXED_AIR : 1));
         this.phase = "play";
         this.time = 0;
         this.timer = 0;

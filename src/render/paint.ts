@@ -400,6 +400,53 @@ function feature(g: Ctx, glow: Ctx, r: () => number, th: Theme) {
     }
 }
 
+/**
+ * A transparent layer of rock silhouettes (stalactites, stalagmites, a couple of faint columns)
+ * that hangs just in front of the back wall, one 8 px cell = 8 texels. It overlaps the wall's
+ * painting, so the cavern reads as layered rather than a flat backdrop.
+ */
+export function silhouetteTexture(rock: number, seed: number, w: number, h: number) {
+    const [cr, cg, cb] = [(rock >> 16) & 255, (rock >> 8) & 255, rock & 255].map((v) => v * 0.45);
+    const fill = (a: number) => `rgba(${cr | 0},${cg | 0},${cb | 0},${a})`;
+    return canvasTex(
+        [w * 8, h * 8],
+        (g, r) => {
+            const W8 = w * 8,
+                H8 = h * 8;
+            // Faint columns, wobbling, floor to ceiling.
+            for (let i = 0; i < 2; i++) {
+                const cx = W8 * (0.2 + 0.6 * r()),
+                    half = 5 + r() * 5;
+                g.fillStyle = fill(0.15);
+                g.beginPath();
+                for (let y = 0; y <= H8; y += 8) g.lineTo(cx - half - Math.sin(y * 0.05 + i) * 3, y);
+                for (let y = H8; y >= 0; y -= 8) g.lineTo(cx + half + Math.sin(y * 0.07 + i) * 3, y);
+                g.fill();
+            }
+            // Stalactites from the ceiling and stalagmites from the floor, jagged triangles.
+            const spikes = (top: boolean, maxLen: number, alpha: number) => {
+                for (let x = 8 + r() * 10; x < W8 - 8; x += 7 + r() * 16) {
+                    const half = 2 + r() * 5,
+                        len = 6 + r() * maxLen;
+                    const base = top ? 8 : H8 - 8,
+                        tip = top ? base + len : base - len;
+                    g.fillStyle = fill(alpha);
+                    g.beginPath();
+                    g.moveTo(x - half, base);
+                    g.lineTo(x - half * 0.4, (base + tip) / 2 + (r() - 0.5) * 3);
+                    g.lineTo(x + (r() - 0.5) * 2, tip);
+                    g.lineTo(x + half * 0.5, (base + tip) / 2);
+                    g.lineTo(x + half, base);
+                    g.fill();
+                }
+            };
+            spikes(true, 30, 0.36);
+            spikes(false, 14, 0.28);
+        },
+        seed ^ 0x2c1b3c6d
+    );
+}
+
 export function backdropTextures(th: Theme, seed: number) {
     const glowCanvas = document.createElement("canvas");
     glowCanvas.width = BW;

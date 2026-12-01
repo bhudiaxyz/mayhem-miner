@@ -31,8 +31,8 @@ import assert from "node:assert/strict";
 import { CAVERNS, H, HEADROOM, W, clearAbove, parse } from "../src/world/caverns";
 import { generate } from "../src/world/generate";
 import { solve } from "../src/world/solver";
-import { Game } from "../src/core/game";
-import { JUMP, JUMP_RISE, stepBody, type Body } from "../src/core/physics";
+import { Game, RELAXED_AIR } from "../src/core/game";
+import { COYOTE, JUMP, JUMP_RISE, stepBody, type Body } from "../src/core/physics";
 import { voxelFaces } from "../src/render/characters";
 import { classifyGpu, Governor, type Tier } from "../src/render/tier";
 import { difficulty, MAX_DIFFICULTY_AT, type Difficulty } from "../src/core/difficulty";
@@ -86,6 +86,10 @@ for (const cv of CAVERNS) {
         assert.equal(parse({ name: cv.name, rows: rowsOf(cv.tiles) }, n).tiles.length, W * H);
     }
     console.log(`  generated 20-109 in ${(performance.now() - t0).toFixed(0)} ms (incl. re-solve)`);
+    // Layout variety: some generated caverns are lever vaults (doors + a reachable lever).
+    const vaults = Array.from({ length: 90 }, (_, i) => generate(20 + i)).filter((cv) => cv.levers.length);
+    assert.ok(vaults.length >= 5, `lever vaults among generated caverns (${vaults.length})`);
+    for (const cv of vaults) assert.ok(cv.tiles.includes("D") && solve(cv).lever, `${cv.name}: vault lever reachable`);
 }
 
 // 2b. The difficulty curve: bands of ten, never easing, saturating at cavern 100.
@@ -165,6 +169,17 @@ for (const cv of CAVERNS) {
     let r = "";
     for (let i = 0; i < 200 && r !== "dead" && !(r === "land" && d.y > 100); i++) r = stepBody(d, right, t);
     assert.equal(r, "land", "eleven-cell fall is survived");
+
+    // Coyote time: a jump pressed up to COYOTE ticks after walking off the edge still takes off;
+    // one tick later it doesn't.
+    const offEdge = (late: number) => {
+        const e: Body = { x: 152, y: 80, mode: "ground", t: 0, dir: 0, apex: 80, face: 1 };
+        while (e.mode === "ground") stepBody(e, right, t);
+        for (let i = 1; i < late; i++) stepBody(e, right, t);
+        return stepBody(e, { left: false, right: true, jump: true }, t);
+    };
+    assert.equal(offEdge(COYOTE), "jump", "a late jump within coyote time takes off");
+    assert.equal(offEdge(COYOTE + 1), "", "after coyote time the jump is ignored");
 }
 
 // 4. Rules, on a small lab cavern.
@@ -250,6 +265,15 @@ function lab(rows: string[]) {
     g.score = 9950;
     run(right, 20);
     assert.ok(events.includes("extra") && g.lives === 4, "extra life at 10,000");
+}
+
+{
+    // Relaxed mode: more air, slower creatures; Classic is unchanged.
+    const classic = new Game(0),
+        relaxed = new Game(0, { relaxed: true });
+    assert.equal(classic.airMax, classic.cavern.air);
+    assert.equal(relaxed.airMax, Math.round(classic.cavern.air * RELAXED_AIR), "relaxed: more air");
+    assert.ok(relaxed.guardianSpeed < classic.guardianSpeed, "relaxed: slower creatures");
 }
 
 // 5. Voxel characters: only faces exposed to air are emitted, glow voxels go to their own set.

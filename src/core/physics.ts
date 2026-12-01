@@ -7,7 +7,8 @@
  *   solver's verdict "every crystal can be reached" is a statement about the real game.
  *
  * Operations
- *   - stepBody(b, input, tiles): advances the miner one 40 Hz tick and returns "jump",
+ *   - stepBody(b, input, tiles): advances the miner one 40 Hz tick (with COYOTE ticks of grace
+ *     to jump after walking off an edge) and returns "jump",
  *     "land", "dead" (fell too far) or "" (nothing to report).
  *   - blocked(): does an 8 × 16 px body at (x, y) overlap rock or a closed door?
  *   - footing(): the support tiles directly under the feet, or "" when nothing holds you up.
@@ -40,6 +41,11 @@ export const JUMP = [-4, -4, -4, -3, -3, -3, -3, -2, -2, -2, -1, -1, 0, 0, 1, 1,
 export const JUMP_RISE = 32;
 export const FALL_SPEED = 4;
 /**
+ * Coyote time: ticks after walking off an edge in which a jump still works (75 ms). Forgives a
+ * late press on touch screens without changing what a well-timed jump does.
+ */
+export const COYOTE = 3;
+/**
  * Falls longer than this (px, measured from the apex) are fatal: 11 cells. Tiers are 7 rows
  * apart, so walking or jumping down one tier (56 + 32 px) is safe; two tiers kill.
  */
@@ -68,6 +74,8 @@ export interface Body {
     /** Highest point (smallest y) since leaving the ground. */
     apex: number;
     face: number;
+    /** Coyote ticks left after walking off an edge (absent or 0: none). */
+    coy?: number;
 }
 
 export type Tiles = string[];
@@ -116,12 +124,25 @@ export function touching(t: Tiles, x: number, y: number, chars: string, inset: n
 export function stepBody(b: Body, inp: Input, t: Tiles): "jump" | "land" | "dead" | "" {
     const want = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
     let ev: "jump" | "" = "";
+    if (b.mode === "fall" && b.coy) {
+        b.coy--;
+        // A late jump, just after walking off: take off from here (apex stays at the edge).
+        if (inp.jump) {
+            b.mode = "jump";
+            b.t = 0;
+            b.dir = want;
+            b.coy = 0;
+            if (want) b.face = want;
+            ev = "jump";
+        }
+    }
     if (b.mode === "ground") {
         const under = footing(t, b.x, b.y);
         if (!under) {
             b.mode = "fall";
             b.apex = b.y;
             b.dir = 0;
+            b.coy = COYOTE;
         } else if (inp.jump) {
             b.mode = "jump";
             b.t = 0;
@@ -159,6 +180,7 @@ export function stepBody(b: Body, inp: Input, t: Tiles): "jump" | "land" | "dead
         if (footing(t, b.x, b.y)) {
             if (b.y - b.apex > FALL_LIMIT) return "dead";
             b.mode = "ground";
+            b.coy = 0;
             return "land";
         }
         if (i < dy) b.y++;

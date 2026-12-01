@@ -8,7 +8,7 @@
  *
  * Operations
  *   - solve(cv): breadth-first search over miner states (x, y, mode, jump index, jump
- *     direction, apex) from the start, trying the six meaningful inputs each tick (idle, left,
+ *     direction, coyote ticks, apex) from the start, trying the six meaningful inputs each tick (idle, left,
  *     right, jump, jump-left, jump-right) through physics.stepBody(). States that die (fall too
  *     far, touch spikes) are dropped. If a lever is reachable, the search runs again with the
  *     doors open, and the two results are merged.
@@ -26,7 +26,7 @@
  *
  * See also: core/physics.ts, world/generate.ts, scripts/check.ts; CONTRIBUTING.md "6. Solver".
  */
-import { JUMP, stepBody, hitsCell, inPortal, touching, type Body, type Input } from "../core/physics";
+import { COYOTE, JUMP, stepBody, hitsCell, inPortal, touching, type Body, type Input } from "../core/physics";
 import type { Cavern } from "./caverns";
 
 const INPUTS: Input[] = [
@@ -62,6 +62,7 @@ function key(b: Body) {
     const g = b.mode === "ground";
     let k = (b.x * PX + b.y) * 3 + MODES.indexOf(b.mode);
     k = (k * TS + (g ? 0 : b.t)) * 3 + (g ? 1 : b.dir + 1);
+    k = k * (COYOTE + 1) + (g ? 0 : (b.coy ?? 0));
     return k * PX + (g ? 0 : b.apex);
 }
 
@@ -77,8 +78,9 @@ function search(cv: Cavern, tiles: string[], out: Solution) {
         });
         for (const [c, r] of cv.levers) if (hitsCell(s.x, s.y, c, r, 1)) out.lever = true;
         if (inPortal(s.x, s.y, p.c, p.r)) out.portal = true;
-        // In the air the jump is committed, so every input gives the same next state.
-        for (const inp of s.mode === "ground" ? INPUTS : INPUTS.slice(0, 1)) {
+        // In the air the jump is committed, so every input gives the same next state (except
+        // during coyote time, when a late jump is still possible).
+        for (const inp of s.mode === "ground" || s.coy ? INPUTS : INPUTS.slice(0, 1)) {
             const b = { ...s };
             if (stepBody(b, inp, tiles) === "dead" || touching(tiles, b.x, b.y, "^", 2) >= 0) continue;
             const k = key(b);

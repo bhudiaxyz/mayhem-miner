@@ -144,6 +144,36 @@ kbd {
     background: var(--danger);
     animation: blink 0.5s steps(2) infinite;
 }
+/* Low air: the cavern's edges darken towards red as the tank empties (hud.ts sets opacity). */
+#vignette {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    background: radial-gradient(ellipse at center, transparent 50%, color-mix(in srgb, var(--danger) 22%, #000c) 100%);
+    transition: opacity 0.4s;
+}
+
+/* ---- Cavern transition: an iris closes on the portal and opens on the next start ---------- */
+@property --iris-r {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 150vmax;
+}
+#iris {
+    --iris-r: 150vmax;
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(
+        circle at var(--iris-x, 50%) var(--iris-y, 50%),
+        transparent var(--iris-r),
+        var(--bg) calc(var(--iris-r) + 1px)
+    );
+    transition: --iris-r 0.5s ease-in;
+}
+#iris.closed {
+    --iris-r: 0px;
+}
 #h-crystals {
     color: var(--air);
 }
@@ -804,6 +834,12 @@ dl.bindings dd {
     color: var(--accent);
     margin-right: 8px;
 }
+.cavern-grid small {
+    display: block;
+    margin-top: 4px;
+    font: 9px var(--pixel);
+    color: var(--dim);
+}
 
 /* ---- Intro card ----------------------------------------------------------------------------- */
 #intro {
@@ -857,5 +893,8 @@ dl.bindings dd {
     }
     :is(#pause, #sheet).open .panel {
         animation: none;
+    }
+    #iris {
+        display: none;
     }
 }
