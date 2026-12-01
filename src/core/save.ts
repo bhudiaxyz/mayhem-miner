@@ -73,6 +73,9 @@ export function markHelpSeen() {
 
 export function recordClear(n: number, time: number, air: number) {
     if (save.relaxed) return false;
+    // Tenths of a second: enough to rank, and the saved JSON stays readable.
+    time = Math.round(time * 10) / 10;
+    air = Math.round(air * 10) / 10;
     const old = save.clears[n];
     const faster = !old || time < old.time;
     if (!faster && air <= old.air) return false;
