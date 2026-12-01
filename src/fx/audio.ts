@@ -17,7 +17,8 @@
  *     setMusicIntensity(0..1) raises the tempo from 120 to 168 BPM; main.ts drives it from
  *     how little air is left.
  *   - toggleMute() / isMuted(): master on / off, persisted in localStorage 'mm-muted'.
- *   - suspendAudio(): called while paused / in menus with nothing moving.
+ *   - suspendAudio() / resumeAudio(): main.ts's idle loop stops the context when nothing moves
+ *     and resumes it on wake (resumeAudio never creates one: that needs a user gesture).
  *
  * Usage
  *   main.ts: unlock() from a user gesture, sfx[event]() from Game.onEvent.
@@ -89,6 +90,10 @@ export function toggleMute() {
 }
 
 export const isMuted = () => muted;
+
+export function resumeAudio() {
+    if (ctx?.state === "suspended") void ctx.resume();
+}
 
 export function suspendAudio() {
     if (ctx?.state === "running") void ctx.suspend();

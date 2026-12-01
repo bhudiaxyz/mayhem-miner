@@ -466,6 +466,7 @@ Classifier rules worth knowing: every iOS / iPadOS device reports "Apple GPU" an
 - **No per-frame allocation** in `View.sync` or `Effects.update`; scratch matrices and vectors are reused.
 - **HUD writes only on change** (§10.1).
 - **Generated caverns** take about 20 ms and are memoised (§7).
+- **Idle** (§15.2): a paused run, the game-over card, a sheet over the menu, or a reduced-motion menu stops the frame loop entirely after 1.5 s (no simulation, no draw, audio suspended); an untouched menu's attract cavern drops to the tier's `idleFps` (30 / 24 / 20 on mobile-high / mid / low; desktop `high` is not throttled). The smoke test asserts the paused loop stops and restarts.
 
 ## 13. Input (`player/input.ts`)
 
@@ -509,6 +510,7 @@ Then the gauge reads full ("Ready"), the loop starts and the main menu shows. An
 - **In a run**: unless paused, `game.update(dt, readInput())`; when paused, poll pads for menu buttons only. On a new cavern number, show the intro card and record progress. Then the HUD, and music intensity from air.
 - **In the menu**: poll pads; advance the attract game and switch to the next hand-built cavern every 6 s.
 - Then `view.sync(game ?? attract, dt)`, with `dt = 0` while paused so particles freeze.
+- **Idle**, after the pattern in thrust-force and family-tree: while nothing moves (a run paused or over, a sheet open over the menu, or the menu under `prefers-reduced-motion`), the loop keeps drawing for `SETTLE_MS` (1.5 s, so dialogs and the last frame land), then stops scheduling frames and suspends audio. `wake()` restarts it on any `keydown`, `pointerdown`, `pointermove`, `wheel`, `touchstart` or `resize`, on returning to the tab, on a restored WebGL context (listened for in the capture phase, as it doesn't bubble), and on gamepad buttons, polled every 120 ms while stopped. It resets the frame clocks so the first frame back has a normal `dt`, and resumes audio without ever creating a context outside a gesture. The menu's attract cavern renders at the tier's `idleFps` once nothing has been touched for `IDLE_AFTER` (8 s).
 
 ### 15.3 Run flow and events
 
@@ -550,6 +552,8 @@ npm run preview    # serve dist/ (then: python scripts/smoke.py)
 | `JUMP`                       | `core/physics.ts`      | 26 ticks, 32 px high               | jump height, length and timing             |
 | `FALL_SPEED`                 | `core/physics.ts`      | 4 px/tick                          | straight fall speed                        |
 | `FALL_LIMIT`                 | `core/physics.ts`      | 88 px (11 cells)                   | longest survivable fall, from the apex     |
+| `SETTLE_MS`, `IDLE_AFTER`    | `main.ts`              | 1.5 s; 8 s                         | idle: stop after stillness; menu throttle  |
+| `idleFps`                    | `render/tier.ts`       | 0 / 30 / 24 / 20                   | untouched menu frame rate, per tier        |
 | `COYOTE`                     | `core/physics.ts`      | 3 ticks (75 ms)                    | late-jump grace after walking off an edge  |
 | `RELAXED_AIR`, `_SPEED`      | `core/game.ts`         | 1.5 × air, 0.8 × speed             | Relaxed mode                               |
 | `FOLLOW_BELOW`, `FOLLOW_VIEW` | `render/view.ts`      | 12 px a cell; 26 cells across      | portrait follow camera                     |

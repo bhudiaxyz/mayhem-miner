@@ -16,6 +16,11 @@
  *   - onEvent(e): Game events → sfx, sparks, HUD messages, progress saves, game over.
  *   - frame(): rAF loop — update the run (unless paused) or the attract game, drive the HUD
  *     and music intensity (from low air), and view.sync().
+ *   - Idle (battery and heat on phones and tablets): when nothing moves (paused, game over, a
+ *     sheet over the menu, or the menu under prefers-reduced-motion) the loop draws SETTLE s
+ *     more, then stops and suspends audio; wake() restarts it on any input, resize, tab return
+ *     or restored GPU context, and a slow interval polls gamepads so they can wake it too. The
+ *     menu's attract cavern drops to the tier's idleFps after IDLE_AFTER without input.
  *   - Commands: Esc / Start pause, M mute, R restart (paused), arrows / d-pad in menus.
  *
  * Usage
@@ -33,7 +38,7 @@ import "./styles.css";
 import { Game, type GameEvent } from "./core/game";
 import { applyUiColors, COLORS } from "./core/palette";
 import { markHelpSeen, record, recordClear, save, setRelaxed } from "./core/save";
-import { isMuted, setMusicIntensity, sfx, toggleMute, unlock } from "./fx/audio";
+import { isMuted, resumeAudio, setMusicIntensity, sfx, suspendAudio, toggleMute, unlock } from "./fx/audio";
 import { clearInput, HELP, isTouch, pollPads, readInput, setPadHandler, setupInput } from "./player/input";
 import { detectTier, Governor, TIER_SETTINGS, type TierSettings } from "./render/tier";
 import { animatePreviews } from "./render/preview";
@@ -57,6 +62,12 @@ import {
 
 const IDLE = { left: false, right: false, jump: false };
 const ATTRACT_SECONDS = 6;
+/** Idle: ms the loop keeps drawing once nothing moves, before it stops. */
+const SETTLE_MS = 1500;
+/** Idle: ms without input before the menu's attract cavern drops to the tier's idleFps. */
+const IDLE_AFTER = 8000;
+/** Reduced motion: the menu's attract cavern is a still backdrop, so the loop can stop there. */
+const STILL = matchMedia("(prefers-reduced-motion: reduce)").matches;
 /** Menu focus directions (dx, dy) for arrow keys and pad d-pad / stick. */
 const PAD_DIRS: Record<string, [number, number]> = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 const ARROWS: Record<string, [number, number]> = {
@@ -80,6 +91,10 @@ let shownN = -1;
 /** The iris is closing on the portal; open it on the next cavern's start. */
 let irisClosed = false;
 let last = performance.now();
+/** Idle loop state: is a frame scheduled, when anything last moved, when input last arrived. */
+let running = false;
+let movedAt = 0;
+let inputAt = performance.now();
 
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel)!;
 const body = document.body;
@@ -130,7 +145,7 @@ async function startup() {
     await step(4);
     await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]);
     await step(STEPS.length);
-    requestAnimationFrame(frame);
+    wake();
     showMenu();
 }
 
@@ -302,15 +317,36 @@ function togglePause() {
     else showPause("pause");
 }
 
+/** Restart an idle loop (input, resize, tab return, restored context); cheap when running. */
+function wake() {
+    inputAt = performance.now();
+    if (running || !view) return;
+    running = true;
+    movedAt = last = lastRender = performance.now();
+    owed = 0;
+    resumeAudio();
+    requestAnimationFrame(frame);
+}
+
 function frame(now: number) {
+    // Idle: with nothing moving, draw SETTLE_MS more (dialogs settle, the last frame lands), then
+    // stop until wake(). A stopped loop costs nothing: no simulation, no draw, no audio.
+    const attracting = !game && !sheetOpen() && !STILL;
+    if ((game && !paused) || attracting) movedAt = now;
+    else if (now - movedAt > SETTLE_MS) {
+        running = false;
+        suspendAudio();
+        return;
+    }
     requestAnimationFrame(frame);
     // Cap the render rate (phones and tablets: 60 fps even on 90 / 120 Hz screens; the game
     // ticks at 40 Hz, so more frames only cost heat and battery). Time owed carries over, so a
-    // 90 Hz screen still averages 60.
-    if (settings.maxFps) {
+    // 90 Hz screen still averages 60. An untouched menu drops to the tier's idleFps.
+    const cap = !game && settings.idleFps && now - inputAt > IDLE_AFTER ? settings.idleFps : settings.maxFps;
+    if (cap) {
         owed += now - lastRender;
         lastRender = now;
-        const min = 1000 / settings.maxFps;
+        const min = 1000 / cap;
         if (owed < min - 1) return;
         owed = Math.min(owed - min, min);
     }
@@ -389,6 +425,7 @@ function wireEvents() {
         }
     });
     setPadHandler((b) => {
+        wake();
         if (b === "pause") return togglePause();
         if (!inMenu()) return;
         if (b in PAD_DIRS) menuNav(...PAD_DIRS[b]);
@@ -400,7 +437,15 @@ function wireEvents() {
     document.addEventListener("visibilitychange", () => {
         governor?.reset();
         if (document.hidden && game && !paused && game.phase !== "over") showPause("pause");
+        if (!document.hidden) wake();
     });
+    // Idle: any input or resize wakes a stopped loop; so does a restored GPU context (the event
+    // doesn't bubble, so listen in the capture phase). Gamepads can't fire events, so poll them
+    // slowly while the loop is stopped.
+    for (const ev of ["keydown", "pointerdown", "pointermove", "wheel", "touchstart", "resize"])
+        addEventListener(ev, wake, { passive: true });
+    addEventListener("webglcontextrestored", wake, { capture: true });
+    setInterval(() => !running && pollPads(), 120);
     $(".ls-controls").textContent = isTouch
         ? "Tap a menu item to begin"
         : HELP.map(([k, a]) => `${k}: ${a}`).join("   ·   ");

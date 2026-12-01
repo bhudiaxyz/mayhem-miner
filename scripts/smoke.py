@@ -8,7 +8,8 @@ Checks, on desktop (1280 x 720), a portrait phone (412 x 860, touch) and a lands
   - boot reaches the main menu with every item on screen, and no page errors occur;
   - New game starts a run (How to play is dismissed on first run);
   - walking moves the miner, and holding jump leaves the ground;
-  - pause opens and resumes; the touch buttons press and release.
+  - pause opens and resumes; the touch buttons press and release;
+  - idle: once paused the frame loop stops (no rAF callbacks), and resuming restarts it.
 Screenshots of every step are saved to out_dir (default: shots/). Software GL is slow, so every
 check polls window.__game instead of sleeping for fixed times.
 """
@@ -26,6 +27,11 @@ OUT.mkdir(exist_ok=True)
 def run(p, name, viewport, touch):
     browser = p.chromium.launch(args=["--use-gl=angle", "--use-angle=swiftshader"])
     ctx = browser.new_context(viewport=viewport, has_touch=touch, is_mobile=touch)
+    # Count rAF callbacks, to see the idle loop stop.
+    ctx.add_init_script(
+        "window.__raf = 0; const raf = window.requestAnimationFrame.bind(window);"
+        "window.requestAnimationFrame = (cb) => raf((t) => { window.__raf++; cb(t); });"
+    )
     page = ctx.new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -73,8 +79,13 @@ def run(p, name, viewport, touch):
         page.keyboard.press("Escape")
     page.wait_for_selector("#pause.open", timeout=10_000)
     page.screenshot(path=OUT / f"{name}-pause.png")
+    page.wait_for_timeout(2500)  # main.ts SETTLE_MS is 1.5 s
+    n0 = page.evaluate("window.__raf")
+    page.wait_for_timeout(1000)
+    assert page.evaluate("window.__raf") == n0, f"{name}: the frame loop idles while paused"
     page.click("#pause nav button >> nth=0")
     page.wait_for_selector("#pause:not(.open)", state="attached", timeout=10_000)
+    page.wait_for_function(f"window.__raf > {n0} + 5", timeout=10_000)
 
     assert not errors, f"{name}: page errors: {errors}"
     browser.close()

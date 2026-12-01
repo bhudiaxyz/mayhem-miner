@@ -8,9 +8,11 @@
  *     high         desktop discrete GPU / Apple Silicon: DPR 2, 4x MSAA, bloom, soft shadows,
  *                  torch shadows, AO, uncapped frame rate
  *     mobile-high  flagship phone / tablet, any WebGL2 iPad / iPhone: DPR 2 (≤ 3.7 MP), 2x MSAA,
- *                  bloom, soft shadows, 60 fps cap
+ *                  bloom, soft shadows, 60 fps cap (30 fps idle menu)
  *     mid          modern integrated GPU, 2019-21 phones: DPR 1.5 (≤ 2.1 MP), 2x MSAA, bloom, 60 fps
+ *                  (24 idle)
  *     low          older Intel UHD/HD, budget phones, software GL: DPR 1, no MSAA, no bloom, 60 fps
+ *                  (20 idle)
  *
  * Operations
  *   - TIER_SETTINGS: one row per tier.
@@ -35,6 +37,11 @@ export interface TierSettings {
     maxPixels: number;
     /** Render-rate cap (0 = the display's rate). The game ticks at 40 Hz, so 60 fps is plenty on phones. */
     maxFps: number;
+    /**
+     * Frame rate for the menu's attract cavern once nobody has touched anything for a while
+     * (main.ts IDLE_AFTER), to save battery and heat on phones and tablets (0 = no throttle).
+     */
+    idleFps: number;
     /** Soft (PCF) shadow edges, and the helmet torch casting shadows too. */
     softShadows: boolean;
     torchShadow: boolean;
@@ -54,6 +61,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         dprCap: 2,
         maxPixels: 8.3 * MP,
         maxFps: 0,
+        idleFps: 0,
         msaa: 4,
         bloom: true,
         shadowMap: 2048,
@@ -66,6 +74,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         dprCap: 2,
         maxPixels: 3.7 * MP,
         maxFps: 60,
+        idleFps: 30,
         msaa: 2,
         bloom: true,
         shadowMap: 1024,
@@ -78,6 +87,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         dprCap: 1.5,
         maxPixels: 2.1 * MP,
         maxFps: 60,
+        idleFps: 24,
         msaa: 2,
         bloom: true,
         shadowMap: 0,
@@ -90,6 +100,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         dprCap: 1,
         maxPixels: 1.3 * MP,
         maxFps: 60,
+        idleFps: 20,
         msaa: 0,
         bloom: false,
         shadowMap: 0,
