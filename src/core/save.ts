@@ -6,13 +6,14 @@
  *   score) and show the best score.
  *
  * Operations
- *   - save: the loaded state { best, reached, seenHelp, relaxed, clears }, merged over
+ *   - save: the loaded state { best, reached, seenHelp, relaxed, clears, name }, merged over
  *     defaults so new fields never break an old save.
  *   - record(score, n): raises best and reached; writes only when something changed.
  *   - markHelpSeen(): first-run How to play is shown once.
  *   - recordClear(n, time, air): keeps cavern n's fastest clear and most air left (Classic
  *     mode only, so bests stay comparable); returns true for a new best time.
  *   - setRelaxed(on): the Relaxed assist mode (more air, slower creatures) for the next run.
+ *   - setName(name): the name last signed on the online high-score board (db/scores.ts).
  *
  * Highlights
  *   - Every read and write is try / caught (private mode, quota): progress is nice to have,
@@ -31,6 +32,8 @@ export interface Save {
     relaxed: boolean;
     /** Per-cavern bests in Classic mode, keyed by 0-based cavern index. */
     clears: Record<string, Clear>;
+    /** Name last signed on the online high-score board, offered again next time. */
+    name: string;
 }
 
 export interface Clear {
@@ -43,7 +46,7 @@ export interface Clear {
 export const save: Save = load();
 
 function load(): Save {
-    const base: Save = { best: 0, reached: 0, seenHelp: false, relaxed: false, clears: {} };
+    const base: Save = { best: 0, reached: 0, seenHelp: false, relaxed: false, clears: {}, name: "" };
     try {
         return { ...base, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
     } catch {
@@ -82,6 +85,11 @@ export function recordClear(n: number, time: number, air: number) {
     save.clears[n] = { time: Math.min(time, old?.time ?? time), air: Math.max(air, old?.air ?? air) };
     write();
     return faster;
+}
+
+export function setName(name: string) {
+    save.name = name;
+    write();
 }
 
 export function setRelaxed(on: boolean) {

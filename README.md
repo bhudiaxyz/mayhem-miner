@@ -19,6 +19,7 @@ A single-screen cavern platformer for the browser, built with Three.js, TypeScri
 - **Voxel look with an Amiga accent**: chunky 3D blocks, glowing crystals with bloom and a blocky halo when you grab one, copper-bar gradients on the cave walls, and a helmet torch that lights the way ahead.
 - **Synthesised sound and music**: every effect and a chiptune soundtrack, which speeds up as your air runs low, are generated live with WebAudio. There are no audio files.
 - **Extra life every 10,000 points**, a saved best score, best times and air for every cavern you clear, and Continue from the deepest cavern you've reached.
+- **Online high scores**: sign the top-ten board when a run ends, and see it from the main menu (when the build is connected to the scoreboard).
 - **Relaxed mode** for a gentler run (half as much air again, slower creatures), and a little grace on jumps pressed just after you walk off an edge.
 - **On phones held upright** the camera follows the miner, so the cavern stays big enough to read.
 - **Desktop, tablet and phone alike**: keyboard, touch or gamepad, in either orientation. On touch screens the controls get their own strip or side gutters, so your thumbs never cover the cavern. Rendering quality adapts to the device (override with `?tier=high|mobile-high|mid|low`).

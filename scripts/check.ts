@@ -32,6 +32,7 @@ import { CAVERNS, H, HEADROOM, W, clearAbove, parse } from "../src/world/caverns
 import { generate } from "../src/world/generate";
 import { solve } from "../src/world/solver";
 import { Game, RELAXED_AIR } from "../src/core/game";
+import { scoreboard } from "../src/db/scores";
 import { COYOTE, JUMP, JUMP_RISE, stepBody, type Body } from "../src/core/physics";
 import { voxelFaces } from "../src/render/characters";
 import { classifyGpu, Governor, type Tier } from "../src/render/tier";
@@ -274,6 +275,17 @@ function lab(rows: string[]) {
     assert.equal(classic.airMax, classic.cavern.air);
     assert.equal(relaxed.airMax, Math.round(classic.cavern.air * RELAXED_AIR), "relaxed: more air");
     assert.ok(relaxed.guardianSpeed < classic.guardianSpeed, "relaxed: slower creatures");
+}
+
+{
+    // Online high scores: with no Supabase settings (as here, in Node) the board is offline and
+    // makes no requests; a score qualifies when it beats the last row or the board isn't full.
+    const b = scoreboard("mayhem_miner", 3);
+    assert.equal(b.enabled, false, "no settings: board offline");
+    const row = (score: number) => ({ username: "a", score, played_at: "", level_reached: null });
+    assert.ok(b.qualifies(10, [row(50), row(20)]), "a board with room takes any positive score");
+    assert.ok(!b.qualifies(0, []), "zero never qualifies");
+    assert.ok(b.qualifies(21, [row(50), row(30), row(20)]) && !b.qualifies(20, [row(50), row(30), row(20)]));
 }
 
 // 5. Voxel characters: only faces exposed to air are emitted, glow voxels go to their own set.

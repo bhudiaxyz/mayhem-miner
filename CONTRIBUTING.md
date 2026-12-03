@@ -61,7 +61,9 @@ src/
     physics.ts          miner movement: walk, jump table, fall, landing, overlap tests (pure)
     palette.ts          every colour: a theme per cavern (+ seeded ones), sprite colours, UI colours
     random.ts           the shared seeded PRNG, mulberry32 (pure)
-    save.ts             localStorage: best score, deepest cavern reached, help seen
+    save.ts             localStorage: best score, deepest cavern, per-cavern bests, mode, board name
+  db/
+    scores.ts           online high scores over Supabase's REST API (game-agnostic; db/high_scores.sql)
   world/
     caverns.ts          the 20 hand-built ASCII caverns, the tile legend and the parser (pure)
     solver.ts           breadth-first reachability over miner states (pure)
@@ -81,6 +83,8 @@ src/
   ui/
     hud.ts              HUD writer (DOM writes only on change)
     menu.ts             main menu, sheets (cavern select, how to play), intro card, menu navigation
+db/
+  high_scores.sql       the mayhem_miner schema: high_scores table, grants and row-level security
 scripts/
   check.ts              headless asserts (npm run check)
   smoke.py              Playwright smoke test: desktop, portrait phone, landscape phone
@@ -379,7 +383,7 @@ Plain DOM over the canvas, styled by `styles.css`. Everything is ordinary button
 ### 10.1 Screens
 
 - **Splash** (`#boot`, after thrust-force's, rethemed): a dark cavern with drifting copper bars and twinkling crystal glints; an emblem of the portal arch on a glowing ledge with a crystal bobbing and shimmering inside it and air bubbles rising; the title, a crystal-studded rule and the tagline. Below them the **air gauge** is the loading bar: it fills one boot stage at a time while the tip line names the stage (§15.1), so slow and older devices show steady progress rather than a frozen page. Inline critical CSS in `index.html` keeps the page dark and the dialogs hidden in the moment before `styles.css` (which loads with the JS) arrives.
-- **Main menu**: once booted (`#boot.ready`) the gauge gives way to the menu and the splash turns translucent over the live attract cavern: **Continue** (the deepest cavern reached, fresh lives and score), **New game** (How to play first on the first run), **Cavern select** (every cavern reached so far, by name, with its best time and most air left once cleared in Classic), **How to play**, **Mode** (Classic / Relaxed), **Sound**. On short screens the emblem and tagline hide and the menu wraps into two columns, so every item stays on screen (the smoke test asserts this).
+- **Main menu**: once booted (`#boot.ready`) the gauge gives way to the menu and the splash turns translucent over the live attract cavern: **Continue** (the deepest cavern reached, fresh lives and score), **New game** (How to play first on the first run), **Cavern select** (every cavern reached so far, by name, with its best time and most air left once cleared in Classic), **High scores** (the online board, §10.2a), **How to play**, **Mode** (Classic / Relaxed), **Sound**. On short screens the emblem and tagline hide and the menu wraps into two columns, so every item stays on screen (the smoke test asserts this).
 - **Sheets** (`#sheet`, `ui/menu.ts` `showSheet`): one modal dialog for cavern select and How to play, with the device's bindings. How to play has two **carousels** (`carouselsHelp` / `wireCarousels`), each one animated preview at a time with ◀ ▶ buttons, a name, a tag line, a description and a counter:
     - **Who's down here**: Pip, then each creature in the order it arrives, with what it does, the cavern it first appears in, and what to watch for.
     - **Obstacles & dangers**: crystal, portal, crumbling ledge, conveyor belt, spikes, and sealed door with lever, each a small looping diorama from `propModel()` (render/props.ts) built from the game's own geometry and textures. The "from cavern N" tag is read from the hand-built maps, so it stays true if caverns change. A note covers long falls and air.
@@ -393,7 +397,15 @@ Plain DOM over the canvas, styled by `styles.css`. Everything is ordinary button
 
 ### 10.2 Progress (`core/save.ts`)
 
-One JSON record in `localStorage['mm-save']`: `best`, `reached` (the deepest cavern index), `seenHelp`, `relaxed` (the mode) and `clears` (per cavern: fastest clear and most air left, Classic only, so bests stay comparable; a new best time shows a message). Loading merges over defaults, so new fields never break an old save, and every read and write is try/caught (private mode, quota). Progress is recorded on each cavern load, on completion and at game over. Mute lives separately in `localStorage['mm-muted']`.
+One JSON record in `localStorage['mm-save']`: `best`, `reached` (the deepest cavern index), `seenHelp`, `relaxed` (the mode), `clears` (per cavern: fastest clear and most air left, Classic only, so bests stay comparable; a new best time shows a message) and `name` (the name last signed on the online board). Loading merges over defaults, so new fields never break an old save, and every read and write is try/caught (private mode, quota). Progress is recorded on each cavern load, on completion and at game over. Mute lives separately in `localStorage['mm-muted']`.
+
+### 10.2a Online high scores (`db/scores.ts`, `db/high_scores.sql`)
+
+With `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` set at build time, the main menu's **High scores** shows the top ten, and a game over that makes the top ten asks for a name (remembered in `mm-save` as `name`), submits it and shows the board with the new row highlighted. Without them the game is offline: High scores says so, and nothing is sent. While the name field has focus only Esc reaches the game's shortcuts, so typing M, R or Q doesn't mute, restart or quit.
+
+`src/db/scores.ts` is copied unchanged from the sibling trench-run project: game-agnostic and dependency-free, `scoreboard(schema, limit)` gives `top()`, `qualifies()` and `submit()` over PostgREST, with the key in `apikey` only (so `sb_publishable_…` keys work) and `Accept-Profile` / `Content-Profile` picking the schema, here **`mayhem_miner`**, on the shared games project. `level_reached` is free text shown as-is: Mayhem Miner sends `Cavern n - <cavern name>` (plus ` (Relaxed)` for Relaxed runs), at most about 40 of its 64 characters. Requests time out after 8 s and failures show a short note, never an error.
+
+**Setting up the board**: run `db/high_scores.sql` in the Supabase SQL editor (it creates the schema and table, grants anon read and insert only, enables row-level security, and reloads PostgREST), then add `mayhem_miner` under Project Settings → Data API → Exposed schemas, or requests answer 406. The anon key ships in the browser, so it is public: the SQL lets it read and add rows, never update or delete them, and `played_at` is stamped by the server. Locally, put the two values in `.env.local` (git-ignored); for GitHub Pages, pass them to the build step (the workflow doesn't yet).
 
 ### 10.3 Layout across devices
 
