@@ -405,7 +405,7 @@ With `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` set at build time, the mai
 
 `src/db/scores.ts` is copied unchanged from the sibling trench-run project: game-agnostic and dependency-free, `scoreboard(schema, limit)` gives `top()`, `qualifies()` and `submit()` over PostgREST, with the key in `apikey` only (so `sb_publishable_…` keys work) and `Accept-Profile` / `Content-Profile` picking the schema, here **`mayhem_miner`**, on the shared games project. `level_reached` is free text shown as-is: Mayhem Miner sends `Cavern n - <cavern name>` (plus ` (Relaxed)` for Relaxed runs), at most about 40 of its 64 characters. Requests time out after 8 s and failures show a short note, never an error.
 
-**Setting up the board**: run `db/high_scores.sql` in the Supabase SQL editor (it creates the schema and table, grants anon read and insert only, enables row-level security, and reloads PostgREST), then add `mayhem_miner` under Project Settings → Data API → Exposed schemas, or requests answer 406. The anon key ships in the browser, so it is public: the SQL lets it read and add rows, never update or delete them, and `played_at` is stamped by the server. Locally, put the two values in `.env.local` (git-ignored); for GitHub Pages, pass them to the build step (the workflow doesn't yet).
+**Setting up the board**: run `db/high_scores.sql` in the Supabase SQL editor (it creates the schema and table, grants anon read and insert only, enables row-level security, and reloads PostgREST), then add `mayhem_miner` under Project Settings → Data API → Exposed schemas, or requests answer 406. The anon key ships in the browser, so it is public: the SQL lets it read and add rows, never update or delete them, and `played_at` is stamped by the server. Locally, put the two values in `.env.local` (git-ignored); for GitHub Pages, add them as secrets `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` on the `github-pages` environment (Settings → Environments): the deploy workflow's build job declares that environment (a job sees an environment's secrets only then) and passes them to `npm run build`.
 
 ### 10.3 Layout across devices
 
@@ -552,7 +552,7 @@ npm run preview    # serve dist/ (then: python scripts/smoke.py)
 - `npm run build` is `tsc --noEmit && vite build`. `dist/` holds about 53 kB of game JS (19 kB gzipped) and a separate 550 kB three.js chunk (136 kB gzipped), split so browsers keep three.js cached across game updates.
 - `vite.config.ts` sets `base: '/mayhem-miner/'` to match `https://<user>.github.io/mayhem-miner/`. If you rename the repo, change `base`.
 - **Icons**: `public/icons/icon.svg` is the source (a faceted crystal in a portal arch over copper bars). The PNGs (192, 512, maskable 512 with safe padding, 180 apple-touch) were rendered from it with headless Chromium. Regenerate them if the SVG changes. `.gitignore` ignores images in general but whitelists `public/icons/`.
-- `.github/workflows/deploy-pages.yml` runs on every push to `main` (or manually): checkout → Node 22 → `npm ci` → `npm run build` → upload `dist` → `actions/deploy-pages`. In the repo settings, set Pages → Source to **GitHub Actions**.
+- `.github/workflows/deploy-pages.yml` runs on every push to `main` (or manually): checkout → Node 22 → `npm ci` → `npm run build` (in the `github-pages` environment, with its `VITE_SUPABASE_*` secrets as env, §10.2a) → upload `dist` → `actions/deploy-pages`. In the repo settings, set Pages → Source to **GitHub Actions**.
 - Licence: MIT (`LICENSE`).
 
 ## 18. Tuning reference
