@@ -16,7 +16,7 @@ Instructions for coding agents working in this repository. Explicit user instruc
 - `core/physics.stepBody` is shared by the game and `world/solver.ts`. Any movement change must keep `npm run check` passing: it proves every hand-built and generated cavern is still completable.
 - Caverns are 44 × 24 cells of 8 px, drawn as ASCII in `world/caverns.ts`. Walking guardians need `HEADROOM` clear rows above their patrol (`clearAbove`), so the miner can always jump over them.
 - Rendering quality is tiered (`render/tier.ts`); test with `?tier=high|mobile-high|mid|low`. The touch layout comes from `pointer: coarse` CSS in `src/styles.css`.
-- Keep the `mm-save` localStorage format backward-compatible (`core/save.ts`). Don't invalidate players' progress.
+- Keep the `mm-save` localStorage format backward-compatible (`store/local_scores.ts`). Don't invalidate players' progress.
 - All caverns, names, characters, art, sound and music are original. Don't copy layouts, names or assets from existing games.
 
 ## Working

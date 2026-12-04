@@ -1,5 +1,5 @@
 /**
- * Save — localStorage progress: best score, deepest cavern, per-cavern bests, and the mode.
+ * Local scores — localStorage progress and this device's High scores: best score, deepest cavern, per-cavern bests, and the mode.
  *
  * Purpose
  *   Lets the main menu offer Continue (from the deepest cavern reached, with fresh lives and
@@ -15,15 +15,15 @@
  *   - setRelaxed(on): the Relaxed assist mode (more air, slower creatures) for the next run.
  *   - setName(name): the name last signed on a high-score table.
  *   - localQualifies(score) / addLocalScore(name, score, level): this device's High scores
- *     table (top LOCAL_MAX runs; the online Hall of Fame is db/scores.ts).
+ *     table (top LOCAL_MAX runs; the online Hall of Fame is store/remote_scores.ts).
  *
  * Highlights
  *   - Every read and write is try / caught (private mode, quota): progress is nice to have,
  *     never a reason to crash.
  *
- * See also: main.ts (menu, game over); CONTRIBUTING.md "10. UI, menus and progress".
+ * See also: main.ts (menu, game over), ui/scores.ts; CONTRIBUTING.md "10. UI, menus and progress".
  */
-import type { ScoreRow } from "../db/scores";
+import type { ScoreRow } from "./remote_scores";
 
 const KEY = "mm-save";
 /** How many runs the local High scores table keeps. */

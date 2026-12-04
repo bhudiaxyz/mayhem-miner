@@ -32,8 +32,8 @@ import { CAVERNS, H, HEADROOM, W, clearAbove, parse } from "../src/world/caverns
 import { generate } from "../src/world/generate";
 import { solve } from "../src/world/solver";
 import { Game, RELAXED_AIR } from "../src/core/game";
-import { scoreboard } from "../src/db/scores";
-import { addLocalScore, LOCAL_MAX, localQualifies, save } from "../src/core/save";
+import { scoreboard } from "../src/store/remote_scores";
+import { addLocalScore, LOCAL_MAX, localQualifies, save } from "../src/store/local_scores";
 import { COYOTE, JUMP, JUMP_RISE, stepBody, type Body } from "../src/core/physics";
 import { voxelFaces } from "../src/render/voxel";
 import { classifyGpu, Governor, type Tier } from "../src/render/tier";

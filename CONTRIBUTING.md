@@ -60,9 +60,9 @@ src/
     difficulty.ts       the difficulty curve: bands of ten, every per-cavern knob (pure)
     physics.ts          miner movement: walk, jump table, fall, landing, overlap tests (pure)
     random.ts           the shared seeded PRNG, mulberry32 (pure)
-    save.ts             localStorage: best score, deepest cavern, per-cavern bests, mode, board name
-  db/
-    scores.ts           online high scores over Supabase's REST API (game-agnostic; db/high_scores.sql)
+  store/
+    local_scores.ts     localStorage (mm-save): best score, deepest cavern, per-cavern bests, mode, name, High scores
+    remote_scores.ts    online high scores over Supabase's REST API (game-agnostic; db/high_scores.sql)
   world/
     caverns.ts          the 20 hand-built ASCII caverns, the tile legend and the parser (pure)
     solver.ts           breadth-first reachability over miner states (pure)
@@ -120,7 +120,7 @@ One rule: **simulation and presentation don't share state they both write.**
 - **`View`** reads a `Game` every frame and poses meshes to match. It never writes game state. It rebuilds its meshes only when `game.cavern` changes identity.
 - **Events** carry the one-way information that can't be polled: jumps, pickups, deaths, completions. `Game.onEvent(e)` is one callback; `main.ts` maps each event to a sound (`sfx[e]`), sparks (`View.burst`), a HUD message or a save.
 - **Content is data**: `cavernFor(n)` returns a parsed `Cavern` for any `n`. Hand-built for 0–19, generated (deterministically) beyond.
-- **Flow belongs to main.ts**: menu → run → pause / game over → menu. `ui/menu.ts` only renders and reports choices; `core/save.ts` remembers progress.
+- **Flow belongs to main.ts**: menu → run → pause / game over → menu. `ui/menu.ts` only renders and reports choices; `store/local_scores.ts` remembers progress.
 
 The split keeps the logic checkable without a browser, and lets the title screen draw a live "attract" `Game` (guardians patrolling, crystals flashing, no miner) through the same `View`.
 
@@ -397,11 +397,11 @@ Plain DOM over the canvas, styled by `styles.css`. Everything is ordinary button
 - **Cavern transition** (`#iris`): once the air bonus is paid out, an iris closes on the portal over the last 0.6 s, then opens on the next cavern's start (it also covers the build hitch). The radius animates through a registered `--iris-r` property; under `prefers-reduced-motion` the iris is hidden.
 - **Pause and game over** (`#pause`): Resume (Esc), Restart cavern (R), Sound (M), Main menu (Q), with the device's bindings. As the **game-over** card (`data-kind="over"`) it shows score, best and the cavern reached, with **Play again** from the same starting cavern.
 
-### 10.2 Progress (`core/save.ts`)
+### 10.2 Progress (`store/local_scores.ts`)
 
 One JSON record in `localStorage['mm-save']`: `best`, `reached` (the deepest cavern index), `seenHelp`, `relaxed` (the mode), `clears` (per cavern: fastest clear and most air left, Classic only, so bests stay comparable; a new best time shows a message), `name` (the name last signed on a table) and `scores` (this device's High scores, §10.2a). Loading merges over defaults, so new fields never break an old save, and every read and write is try/caught (private mode, quota). Progress is recorded on each cavern load, on completion and at game over. Mute lives separately in `localStorage['mm-muted']`.
 
-### 10.2a High scores and Hall of Fame (`ui/scores.ts`, `core/save.ts`, `db/scores.ts`, `db/high_scores.sql`)
+### 10.2a High scores and Hall of Fame (`ui/scores.ts`, `store/local_scores.ts`, `store/remote_scores.ts`, `db/high_scores.sql`)
 
 Two top-ten tables, after bedrock-dash:
 
@@ -410,7 +410,7 @@ Two top-ten tables, after bedrock-dash:
 
 At game over one **name prompt** signs whichever tables the score makes ("makes your High scores and the Hall of Fame"), then shows the Hall of Fame if it made it, else High scores, with the new row highlighted. **Skip** still keeps the run locally, under the last name used (or "Miner"). The name is remembered in `mm-save` as `name`. While the name field has focus only Esc reaches the game's shortcuts, so typing M, R or Q doesn't mute, restart or quit. Both tables store the same row shape (`ScoreRow`); `level_reached` reads `Cavern n - <cavern name>` (plus ` (Relaxed)` locally), at most about 40 of the column's 64 characters.
 
-`src/db/scores.ts` is copied unchanged from the sibling trench-run project: game-agnostic and dependency-free, `scoreboard(schema, limit)` gives `top()`, `qualifies()` and `submit()` over PostgREST, with the key in `apikey` only (so `sb_publishable_…` keys work) and `Accept-Profile` / `Content-Profile` picking the schema. Requests time out after 8 s and failures show a short note, never an error.
+`src/store/remote_scores.ts` is copied unchanged from the sibling trench-run project: game-agnostic and dependency-free, `scoreboard(schema, limit)` gives `top()`, `qualifies()` and `submit()` over PostgREST, with the key in `apikey` only (so `sb_publishable_…` keys work) and `Accept-Profile` / `Content-Profile` picking the schema. Requests time out after 8 s and failures show a short note, never an error.
 
 **Setting up the board**: run `db/high_scores.sql` in the Supabase SQL editor (it creates the schema and table, grants anon read and insert only, enables row-level security, and reloads PostgREST), then add `mayhem_miner` under Project Settings → Data API → Exposed schemas, or requests answer 406. The anon key ships in the browser, so it is public: the SQL lets it read and add rows, never update or delete them, and `played_at` is stamped by the server. Locally, put the two values in `.env.local` (git-ignored); for GitHub Pages, add them as secrets `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` on the `github-pages` environment (Settings → Environments): the deploy workflow's build job declares that environment (a job sees an environment's secrets only then) and passes them to `npm run build`.
 
@@ -610,5 +610,5 @@ npm run preview    # serve dist/ (then: python scripts/smoke.py)
 - **The solver ignores timing.** It proves a route exists but not that it's humane: guardians, air and crumbling are left to playtesting for hand-built caverns. A stricter mode could add guardian positions to the state (they're periodic) at a large multiplier on state count.
 - **Generated caverns have no levers or doors.** Adding them needs the generator to place a door that actually gates something (for example, sealing the portal) and the lever outside it. The solver already handles the two-phase search.
 - **One lever opens every door** in a cavern. Per-lever door groups would need a pairing in the legend (for example digits).
-- **No high-score table or replays**: `save.ts` keeps one best score. The deterministic 40 Hz simulation would make input-log replays straightforward.
+- **No replays**: the deterministic 40 Hz simulation would make input-log replays straightforward.
 - **Test hook**: `window.__game` is a read-only getter for the smoke test. It's harmless in production and exposes nothing that isn't already in memory.

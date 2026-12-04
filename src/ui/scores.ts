@@ -2,8 +2,8 @@
  * Scores — the High scores and Hall of fame sheets, and the game-over name prompt.
  *
  * Purpose
- *   Two top-ten tables, after bedrock-dash: High scores on this device (core/save.ts) and the
- *   online Hall of Fame (db/scores.ts, schema mayhem_miner).
+ *   Two top-ten tables, after bedrock-dash: High scores on this device (store/local_scores.ts) and the
+ *   online Hall of Fame (store/remote_scores.ts, schema mayhem_miner).
  *
  * Operations
  *   - highScores(then?, mine?): this device's table; `mine` is highlighted.
@@ -20,11 +20,11 @@
  *   - level_reached reads "Cavern 7 - Bellows Shaft" (+ " (Relaxed)").
  *   - Names and levels go through esc(); the online board is untrusted input.
  *
- * See also: ui/menu.ts (sheets), core/save.ts, db/scores.ts; CONTRIBUTING.md "10.2a High scores and Hall of Fame".
+ * See also: ui/menu.ts (sheets), store/local_scores.ts, store/remote_scores.ts; CONTRIBUTING.md "10.2a High scores and Hall of Fame".
  */
 import type { Game } from "../core/game";
-import { addLocalScore, localQualifies, save, setName } from "../core/save";
-import { NAME_MAX, scoreboard, type ScoreRow } from "../db/scores";
+import { addLocalScore, localQualifies, save, setName } from "../store/local_scores";
+import { NAME_MAX, scoreboard, type ScoreRow } from "../store/remote_scores";
 import { closeSheet, esc, sheetOpen, showSheet } from "./menu";
 
 const board = scoreboard("mayhem_miner");

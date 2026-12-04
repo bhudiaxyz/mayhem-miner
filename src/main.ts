@@ -38,7 +38,7 @@
 import "./styles.css";
 import { Game, type GameEvent } from "./core/game";
 import { applyUiColors, COLORS } from "./render/palette";
-import { markHelpSeen, record, recordClear, save, setRelaxed } from "./core/save";
+import { markHelpSeen, record, recordClear, save, setRelaxed } from "./store/local_scores";
 import { CELL } from "./core/physics";
 import { isMuted, resumeAudio, setMusicIntensity, sfx, suspendAudio, toggleMute, unlock } from "./fx/audio";
 import { clearInput, HELP, isTouch, pollPads, readInput, setPadHandler, setupInput } from "./player/input";
