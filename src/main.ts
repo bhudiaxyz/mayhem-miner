@@ -185,7 +185,6 @@ function showMenu() {
         { label: "How to play", action: () => howTo() },
         {
             label: save.relaxed ? "Mode: Relaxed" : "Mode: Classic",
-            hint: save.relaxed ? "More air, slower creatures" : "",
             action: () => (setRelaxed(!save.relaxed), showMenu()),
         },
         { label: isMuted() ? "Sound: off" : "Sound: on", action: () => (toggleMute(), showMenu()) },

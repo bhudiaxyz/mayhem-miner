@@ -17,7 +17,9 @@
     --accent: #ffd25a;
     --air: #5ae0ff;
     --danger: #ff4a6a;
-    --pixel: "Press Start 2P", ui-monospace, monospace;
+    /* Game text (title, buttons, HUD, cavern names); body text is Space Grotesk. Jersey 10 sets
+       small for its px size, so game-text sizes here are ~1.9x what Press Start 2P used. */
+    --pixel: "Jersey 10", ui-monospace, monospace;
     --strip: 0px;
     --side-l: 0px;
     --side-r: 0px;
@@ -43,7 +45,7 @@ body {
     background: var(--bg);
     color: var(--ink);
     font:
-        15px/1.45 Inter,
+        15px/1.45 "Space Grotesk",
         system-ui,
         sans-serif;
     -webkit-user-select: none;
@@ -71,7 +73,7 @@ button:focus-visible {
     outline-offset: 2px;
 }
 kbd {
-    font: 10px var(--pixel);
+    font: 19px var(--pixel);
     color: var(--dim);
     border: 1px solid color-mix(in srgb, var(--dim) 40%, transparent);
     border-radius: 4px;
@@ -84,7 +86,7 @@ kbd {
     inset: var(--strip) var(--side-r) var(--strip) var(--side-l);
     pointer-events: none;
     font-family: var(--pixel);
-    font-size: clamp(8px, 1.4vw, 13px);
+    font-size: clamp(15px, 2.7vw, 25px);
     text-shadow: 0 2px 0 #000;
 }
 .h-top {
@@ -188,7 +190,7 @@ kbd {
     right: 0;
     text-align: center;
     color: var(--accent);
-    font-size: clamp(10px, 1.8vw, 16px);
+    font-size: clamp(19px, 3.4vw, 30px);
     opacity: 0;
     transition: opacity 0.3s;
 }
@@ -249,7 +251,7 @@ kbd {
         font-size: 14px !important;
     }
     .h-bottom {
-        font-size: 9px;
+        font-size: 17px;
     }
     kbd {
         display: none;
@@ -281,7 +283,7 @@ kbd {
     .h-bottom {
         gap: 10px;
         padding: 4px 8px;
-        font-size: 8px;
+        font-size: 15px;
     }
     .bar {
         width: 60px;
@@ -289,9 +291,9 @@ kbd {
 }
 
 /* ---- Splash and main menu -------------------------------------------------------------------- */
-/* Splash (#boot), after thrust-force's, rethemed: a dark cavern with drifting copper bars and
- * twinkling crystal glints; an emblem of the portal arch on a glowing ledge with a crystal
- * floating inside and air bubbles rising; the title, a crystal-studded rule, the tagline; then
+/* Splash (#boot), after thrust-force's, rethemed: a dark cavern framed by rock silhouettes, a warm glow and
+ * twinkling crystal glints; an emblem of a voxel mine cart on a glowing ledge (its rail), its
+ * load of gems bobbing and shimmering, and air bubbles rising; the title, a crystal-studded rule, the tagline; then
  * the AIR gauge, which fills with the real boot steps (main.ts) while the tip line names each
  * one. Once ready (#boot.ready) the gauge gives way to the main menu, and the splash turns
  * translucent over the live attract cavern. */
@@ -320,23 +322,37 @@ body.playing #boot {
 #boot.ready .ls-bg {
     opacity: 0.35;
 }
-.ls-bars {
+/* Cave silhouettes: jagged rock hanging from the top and rising from the bottom (fixed SVG paths
+   in index.html, stretched to the width), and a warm glow breathing behind the title. */
+.ls-glow {
     position: absolute;
     inset: 0;
-    background: repeating-linear-gradient(
-        180deg,
-        #12051a 0 6px,
-        #3a0f2e 6px 12px,
-        #7a2c2c 12px 18px,
-        #c2602f 18px 24px,
-        #7a2c2c 24px 30px,
-        #3a0f2e 30px 36px
-    );
-    background-size: 100% 36px;
-    opacity: 0.22;
-    animation: ls-copper 3s linear infinite;
-    -webkit-mask: linear-gradient(transparent 20%, #000 48%, #000 62%, transparent 85%);
-    mask: linear-gradient(transparent 20%, #000 48%, #000 62%, transparent 85%);
+    background: radial-gradient(60% 24% at 50% 46%, #c2602f50, transparent 70%);
+    animation: ls-breathe 6s ease-in-out infinite alternate;
+}
+.ls-rock {
+    position: absolute;
+    left: 0;
+    width: 100%;
+    /* Lighter than the background, with a copper rim where the glow catches the edges. */
+    fill: #3a2032;
+    stroke: #c2602f;
+    stroke-opacity: 0.55;
+    stroke-width: 1.5px;
+    vector-effect: non-scaling-stroke;
+    filter: drop-shadow(0 0 6px #c2602f40);
+}
+.ls-rock .back {
+    fill: #241428;
+    stroke: none;
+}
+.ls-rock-top {
+    top: 0;
+    height: min(24vh, 190px);
+}
+.ls-rock-bottom {
+    bottom: 0;
+    height: min(14vh, 110px);
 }
 .ls-glints {
     position: absolute;
@@ -358,7 +374,7 @@ body.playing #boot {
     position: relative;
     text-align: center;
     padding: 24px;
-    max-width: 640px;
+    max-width: 780px;
 }
 .ls-emblem {
     position: relative;
@@ -366,16 +382,14 @@ body.playing #boot {
     height: 96px;
     margin: 0 auto 26px;
 }
-.ls-arch {
+/* The emblem: a voxel mine cart of gems (generated with the app icon) on the glowing ledge, its
+   rail; the load of gems is its own layer, bobbing and shimmering. */
+.ls-cart {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
-    fill: none;
-    stroke: var(--accent);
-    stroke-width: 4;
-    stroke-linejoin: round;
-    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 60%, transparent));
+    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 45%, transparent));
 }
 .ls-ledge {
     position: absolute;
@@ -389,26 +403,13 @@ body.playing #boot {
 }
 .ls-gem {
     position: absolute;
-    left: 28px;
-    top: 26px;
-    width: 40px;
-    height: 40px;
+    inset: 0;
+    width: 100%;
+    height: 100%;
     overflow: visible;
-    stroke-linejoin: round;
     animation:
         ls-bob 2.4s ease-in-out infinite,
         ls-shimmer 3.6s linear infinite;
-}
-.ls-gem-body {
-    fill: #66f0ff;
-    stroke: #e8fdff;
-    stroke-width: 1.6;
-}
-.ls-gem-facets {
-    fill: none;
-    stroke: #e8fdff;
-    stroke-opacity: 0.6;
-    stroke-width: 1;
 }
 .ls-bubble {
     position: absolute;
@@ -434,7 +435,7 @@ body.playing #boot {
     animation-delay: 2s;
 }
 .ls-title {
-    font: clamp(26px, 6vmin, 52px) / 1.1 var(--pixel);
+    font: clamp(49px, 11.4vmin, 99px) / 1.1 var(--pixel);
     margin: 14px 0 6px;
     color: var(--accent);
     text-shadow:
@@ -480,7 +481,7 @@ body.playing #boot {
     align-items: center;
     justify-content: center;
     margin: 30px auto 14px;
-    font: 10px var(--pixel);
+    font: 19px var(--pixel);
     color: var(--dim);
 }
 .ls-gauge {
@@ -500,7 +501,7 @@ body.playing #boot {
 }
 .ls-tip,
 .ls-best {
-    font: 10px var(--pixel);
+    font: 19px var(--pixel);
     color: var(--dim);
 }
 .ls-tip {
@@ -510,9 +511,9 @@ body.playing #boot {
 #boot.ready .ls-tip {
     display: none;
 }
-@keyframes ls-copper {
+@keyframes ls-breathe {
     to {
-        background-position: 0 36px;
+        opacity: 0.55;
     }
 }
 @keyframes ls-twinkle {
@@ -525,7 +526,7 @@ body.playing #boot {
 }
 @keyframes ls-bob {
     50% {
-        transform: translateY(-5px);
+        transform: translateY(-3px);
     }
 }
 @keyframes ls-shimmer {
@@ -555,15 +556,31 @@ body.playing #boot {
         opacity: 0.45;
     }
 }
+/* The main menu is a grid of equal cells: 3 columns where the screen is wide enough, 2 on
+   portrait phones, 1 on very narrow screens. Equal cells keep it tidy whatever the labels. */
 .ls-menu {
     display: none;
-    flex-direction: column;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
     gap: 10px;
-    align-items: center;
-    margin: 18px 0;
+    /* A definite width from the viewport (not a % of the content-sized splash frame), so the cells
+       are the same size whatever the labels say. */
+    width: min(520px, calc(100vw - 48px));
+    margin: 18px auto;
+}
+@media (min-width: 780px) {
+    .ls-menu {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        width: min(720px, calc(100vw - 48px));
+    }
+}
+@media (max-width: 340px) {
+    .ls-menu {
+        grid-template-columns: 1fr;
+    }
 }
 #boot.ready .ls-menu {
-    display: flex;
+    display: grid;
 }
 .menu-btn,
 .panel nav button,
@@ -573,7 +590,7 @@ body.playing #boot {
     border-radius: var(--radius);
     border: 1px solid var(--hairline);
     background: var(--chrome-glass);
-    font: 11px/1.4 var(--pixel);
+    font: 21px/1.4 var(--pixel);
     display: flex;
     justify-content: space-between;
     gap: 16px;
@@ -584,11 +601,15 @@ body.playing #boot {
         border-color 0.15s;
 }
 .menu-btn {
-    min-width: 260px;
+    /* A hint (Continue's cavern) wraps under its label rather than widening the cell; every row
+       is the same height (grid-auto-rows), so the buttons stay one size. */
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-inline: 14px;
 }
 .menu-btn small {
     color: var(--dim);
-    font-size: 9px;
+    font-size: 17px;
 }
 .menu-btn:hover:not([disabled]),
 .menu-btn:focus-visible,
@@ -618,13 +639,7 @@ body.playing #boot {
         display: none;
     }
     .ls-menu {
-        flex-flow: row wrap;
-        justify-content: center;
-        max-width: 600px;
         margin: 10px auto;
-    }
-    .menu-btn {
-        min-width: 240px;
     }
 }
 
@@ -680,13 +695,13 @@ body.playing #boot {
     }
 }
 .panel h2 {
-    font: 16px var(--pixel);
+    font: 30px var(--pixel);
     color: var(--accent);
     margin: 0 0 14px;
     text-align: center;
 }
 .panel h3 {
-    font: 10px var(--pixel);
+    font: 19px var(--pixel);
     color: var(--dim);
     margin: 18px 0 8px;
     text-align: center;
@@ -716,7 +731,7 @@ dl.bindings {
     font-size: 13px;
 }
 dl.bindings dt {
-    font: 10px var(--pixel);
+    font: 19px var(--pixel);
     color: var(--accent);
     padding-top: 3px;
     text-align: right;
@@ -737,7 +752,7 @@ dl.bindings dd {
 }
 /* How to play: Who's down here (animated previews from render/preview.ts). */
 .cr-title {
-    font: 11px var(--pixel);
+    font: 21px var(--pixel);
     color: var(--accent);
     margin: 4px 0 10px;
 }
@@ -774,7 +789,7 @@ dl.bindings dd {
 .cr-count {
     display: block;
     margin-top: 4px;
-    font: 9px var(--pixel);
+    font: 17px var(--pixel);
     color: var(--dim);
 }
 /* Narrow screens: preview and buttons on one row, the text below. */
@@ -815,7 +830,7 @@ dl.bindings dd {
 .ht-step {
     min-width: 13em;
     text-align: center;
-    font: 10px var(--pixel);
+    font: 19px var(--pixel);
     color: var(--dim);
 }
 .cavern-grid {
@@ -830,7 +845,7 @@ dl.bindings dd {
     padding: 10px;
 }
 .cavern-grid b {
-    font: 11px var(--pixel);
+    font: 21px var(--pixel);
     color: var(--accent);
     margin-right: 8px;
 }
@@ -852,7 +867,7 @@ dl.bindings dd {
 }
 .scores li::before {
     content: counter(rank);
-    font: 10px var(--pixel);
+    font: 19px var(--pixel);
     color: var(--dim);
 }
 .scores span {
@@ -871,7 +886,7 @@ dl.bindings dd {
 }
 .scores b {
     text-align: right;
-    font: 11px var(--pixel);
+    font: 21px var(--pixel);
     color: var(--accent);
 }
 .scores li.mine {
@@ -880,7 +895,7 @@ dl.bindings dd {
 }
 .name-form label {
     display: block;
-    font: 9px var(--pixel);
+    font: 17px var(--pixel);
     letter-spacing: 0.2em;
     text-transform: uppercase;
     color: var(--dim);
@@ -894,7 +909,7 @@ dl.bindings dd {
     border: 1px solid var(--hairline);
     background: var(--chrome);
     color: var(--ink);
-    font: 12px var(--pixel);
+    font: 23px var(--pixel);
     /* The body disables selection for the game; a text field needs it back. */
     user-select: text;
     -webkit-user-select: text;
@@ -907,7 +922,7 @@ dl.bindings dd {
     display: block;
     white-space: nowrap;
     margin-top: 4px;
-    font: 9px var(--pixel);
+    font: 17px var(--pixel);
     color: var(--dim);
 }
 
@@ -934,12 +949,12 @@ dl.bindings dd {
     transform: translate(-50%, 0);
 }
 #intro-num {
-    font: 9px var(--pixel);
+    font: 17px var(--pixel);
     color: var(--dim);
     margin: 0;
 }
 #intro-name {
-    font: clamp(14px, 3vmin, 22px) / 1.3 var(--pixel);
+    font: clamp(27px, 5.7vmin, 42px) / 1.3 var(--pixel);
     color: var(--accent);
     margin: 10px 0;
 }
@@ -954,7 +969,7 @@ dl.bindings dd {
     .ls-gem,
     .ls-bubble,
     .ls-tip,
-    .ls-bars,
+    .ls-glow,
     #hud.low-air #h-air {
         animation: none;
     }
