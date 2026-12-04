@@ -33,6 +33,7 @@ import { generate } from "../src/world/generate";
 import { solve } from "../src/world/solver";
 import { Game, RELAXED_AIR } from "../src/core/game";
 import { scoreboard } from "../src/db/scores";
+import { addLocalScore, LOCAL_MAX, localQualifies, save } from "../src/core/save";
 import { COYOTE, JUMP, JUMP_RISE, stepBody, type Body } from "../src/core/physics";
 import { voxelFaces } from "../src/render/characters";
 import { classifyGpu, Governor, type Tier } from "../src/render/tier";
@@ -286,6 +287,23 @@ function lab(rows: string[]) {
     assert.ok(b.qualifies(10, [row(50), row(20)]), "a board with room takes any positive score");
     assert.ok(!b.qualifies(0, []), "zero never qualifies");
     assert.ok(b.qualifies(21, [row(50), row(30), row(20)]) && !b.qualifies(20, [row(50), row(30), row(20)]));
+}
+
+{
+    // The local High scores table: best first, ties to the earlier run, the top LOCAL_MAX kept.
+    save.scores = [];
+    for (let i = 0; i < LOCAL_MAX + 2; i++)
+        addLocalScore(`p${i}`, (i % 5) * 100 + 100, "Cavern 1", `2026-01-${10 + i}`);
+    assert.equal(save.scores.length, LOCAL_MAX, "the table keeps the top ten");
+    assert.ok(
+        save.scores.every((r, i) => i === 0 || r.score <= save.scores[i - 1].score),
+        "best first"
+    );
+    const fives = save.scores.filter((r) => r.score === 500).map((r) => r.username);
+    assert.deepEqual(fives, ["p4", "p9"], "ties go to the earlier run");
+    assert.ok(!localQualifies(100) && localQualifies(600), "a full table takes only better scores");
+    assert.equal(addLocalScore("x", 50, "Cavern 1"), undefined, "a score off the table isn't kept");
+    save.scores = [];
 }
 
 // 5. Voxel characters: only faces exposed to air are emitted, glow voxels go to their own set.

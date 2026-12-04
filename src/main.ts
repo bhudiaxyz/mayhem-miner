@@ -14,9 +14,10 @@
  *   - showMenu() / startRun(n): switch between the splash menu and a run. Continue starts at
  *     the deepest cavern reached; Cavern select lists every one reached so far.
  *   - onEvent(e): Game events → sfx, sparks, HUD messages, progress saves, game over.
- *   - highScores() / offerScore(g): the online board (db/scores.ts, schema mayhem_miner): a
- *     menu sheet (a note when the build has no Supabase settings), and at game over a name
- *     prompt if the score makes the top ten.
+ *   - highScores() / hallOfFame() / offerScore(g): two top-ten tables, after bedrock-dash: High
+ *     scores on this device (core/save.ts) and the online Hall of Fame (db/scores.ts, schema
+ *     mayhem_miner; Classic runs only, since Relaxed's extra air inflates the bonus). At game
+ *     over one name prompt signs whichever the score makes; skipping still keeps it locally.
  *   - frame(): rAF loop — update the run (unless paused) or the attract game, drive the HUD
  *     and music intensity (from low air), and view.sync().
  *   - Idle (battery and heat on phones and tablets): when nothing moves (paused, game over, a
@@ -40,7 +41,16 @@
 import "./styles.css";
 import { Game, type GameEvent } from "./core/game";
 import { applyUiColors, COLORS } from "./core/palette";
-import { markHelpSeen, record, recordClear, save, setName, setRelaxed } from "./core/save";
+import {
+    addLocalScore,
+    localQualifies,
+    markHelpSeen,
+    record,
+    recordClear,
+    save,
+    setName,
+    setRelaxed,
+} from "./core/save";
 import { NAME_MAX, scoreboard, type ScoreRow } from "./db/scores";
 import { isMuted, resumeAudio, setMusicIntensity, sfx, suspendAudio, toggleMute, unlock } from "./fx/audio";
 import { clearInput, HELP, isTouch, pollPads, readInput, setPadHandler, setupInput } from "./player/input";
@@ -171,6 +181,7 @@ function showMenu() {
         { label: "New game", action: () => (save.seenHelp ? startRun(0) : howTo(() => startRun(0))) },
         { label: "Cavern select", disabled: save.reached === 0, action: cavernSelect },
         { label: "High scores", action: () => highScores() },
+        { label: "Hall of fame", action: () => hallOfFame() },
         { label: "How to play", action: () => howTo() },
         {
             label: save.relaxed ? "Mode: Relaxed" : "Mode: Classic",
@@ -189,29 +200,34 @@ function cavernSelect() {
     });
 }
 
+/** The online board: Classic runs only (Relaxed's extra air inflates the bonus). */
 const board = scoreboard("mayhem_miner");
 
-function scoresBody(rows: ScoreRow[], mine?: ScoreRow) {
-    if (!rows.length) return `<p class="cr-note">No scores yet. Be the first on the board.</p>`;
+function scoresBody(rows: ScoreRow[], mine?: ScoreRow, empty = "No scores yet. Be the first on the board.") {
+    if (!rows.length) return `<p class="cr-note">${empty}</p>`;
     const li = (r: ScoreRow) =>
         `<li${r === mine ? ` class="mine"` : ""}><span>${esc(r.username)}</span><em>${esc(r.level_reached ?? "")}</em><b>${r.score}</b></li>`;
     return `<ol class="scores">${rows.map(li).join("")}</ol>`;
 }
 
-/** The board as a sheet; `then` runs on Back (the game-over dialog gets its focus back). */
-async function highScores(then?: () => void, mine?: { username: string; score: number }) {
+/** A scores sheet; `then` runs on Back (the game-over panel gets its focus back). */
+function scoresSheet(title: string, body: string, then?: () => void) {
     const back = () => (closeSheet(), then?.());
-    const open = (body: string) =>
-        showSheet({
-            title: "High scores",
-            body,
-            actions: [{ label: "Back", primary: true, kbd: "Esc", action: back }],
-            onBack: back,
-        });
-    if (!board.enabled)
-        return open(
-            `<p class="cr-note">Online high scores aren't available in this version. Your best is ${save.best}.</p>`
-        );
+    showSheet({ title, body, actions: [{ label: "Back", primary: true, kbd: "Esc", action: back }], onBack: back });
+}
+
+/** This device's High scores (save.scores); `mine` is highlighted. */
+function highScores(then?: () => void, mine?: ScoreRow) {
+    const note = save.best
+        ? `<p class="cr-note">On this device. Your best is ${save.best}.</p>`
+        : `<p class="cr-note">On this device.</p>`;
+    scoresSheet("High scores", note + scoresBody(save.scores, mine, "No scores yet. Finish a game to set one."), then);
+}
+
+/** The online Hall of Fame (board); the row matching `mine` is highlighted. */
+async function hallOfFame(then?: () => void, mine?: { username: string; score: number }) {
+    const open = (body: string) => scoresSheet("Hall of fame", body, then);
+    if (!board.enabled) return open(`<p class="cr-note">The Hall of Fame isn't available in this version.</p>`);
     open(`<p class="cr-note">Loading&hellip;</p>`);
     try {
         const rows = await board.top();
@@ -219,38 +235,56 @@ async function highScores(then?: () => void, mine?: { username: string; score: n
         if (sheetOpen()) open(scoresBody(rows, hit));
     } catch (err) {
         console.warn(err);
-        if (sheetOpen()) open(`<p class="cr-note">The high-score table can't be reached right now.</p>`);
+        if (sheetOpen()) open(`<p class="cr-note">The Hall of Fame can't be reached right now.</p>`);
     }
 }
 
-/** At game over: if the score makes the board, ask for a name, send it and show the board. */
+/**
+ * At game over: if the score makes this device's High scores or the online Hall of Fame (Classic
+ * only), one name prompt signs both it qualifies for, then shows the best table it made.
+ * Skipping still keeps the run on this device (under the last name used).
+ */
 async function offerScore(g: Game) {
-    let rows: ScoreRow[];
-    try {
-        rows = await board.top();
-    } catch (err) {
-        return console.warn(err);
-    }
-    if (game !== g || !board.qualifies(g.score, rows) || sheetOpen()) return;
+    const local = localQualifies(g.score);
+    let fame = false;
+    if (board.enabled && !g.relaxed)
+        try {
+            fame = board.qualifies(g.score, await board.top());
+        } catch (err) {
+            console.warn(err);
+        }
+    if (game !== g || (!local && !fame) || sheetOpen()) return;
+    // level_reached reads "Cavern 7 - Bellows Shaft" (+ " (Relaxed)"); well under its 64 characters.
+    const level = `Cavern ${g.n + 1} - ${g.cavern.name}${g.relaxed ? " (Relaxed)" : ""}`;
     const refocus = () => showPause("over");
     const form = document.createElement("form");
     form.className = "name-form";
-    form.innerHTML = `<p class="cr-note">Score ${g.score} makes the top ${board.limit}. Sign the board, miner.</p>
-<label for="hs-name">Name</label>
+    const made =
+        fame && local ? "your High scores and the Hall of Fame" : fame ? "the Hall of Fame" : "your High scores";
+    form.innerHTML = `<p class="cr-note">Score ${g.score} makes ${made}. Sign it, miner.</p>
+<label for="hs-name">Your name</label>
 <input id="hs-name" name="name" maxlength="${NAME_MAX}" autocomplete="nickname" spellcheck="false" required />`;
     const input = form.querySelector("input")!;
     input.value = save.name;
     const send = async () => {
-        const name = input.value.trim();
+        const name = input.value.trim().slice(0, NAME_MAX);
         if (!name) return input.focus();
         setName(name);
-        try {
-            // level_reached reads "Cavern 7 - Bellows Shaft" (+ " (Relaxed)"); well under its 64 characters.
-            await board.submit(name, g.score, `Cavern ${g.n + 1} - ${g.cavern.name}${g.relaxed ? " (Relaxed)" : ""}`);
-        } catch (err) {
-            console.warn(err);
-        }
-        if (sheetOpen()) highScores(refocus, { username: name.slice(0, NAME_MAX), score: g.score });
+        const row = local ? addLocalScore(name, g.score, level) : undefined;
+        if (fame)
+            try {
+                await board.submit(name, g.score, level);
+            } catch (err) {
+                console.warn(err);
+            }
+        if (!sheetOpen()) return;
+        if (fame) hallOfFame(refocus, { username: name, score: g.score });
+        else highScores(refocus, row);
+    };
+    const skip = () => {
+        if (local) addLocalScore(save.name || "Miner", g.score, level);
+        closeSheet();
+        refocus();
     };
     form.addEventListener("submit", (e) => (e.preventDefault(), send()));
     showSheet({
@@ -258,9 +292,9 @@ async function offerScore(g: Game) {
         body: form,
         actions: [
             { label: "Submit", kbd: "Enter", primary: true, action: send },
-            { label: "Skip", kbd: "Esc", action: () => (closeSheet(), refocus()) },
+            { label: "Skip", kbd: "Esc", action: skip },
         ],
-        onBack: () => (closeSheet(), refocus()),
+        onBack: skip,
     });
     input.focus({ preventScroll: true });
     input.select();
@@ -347,7 +381,7 @@ function onEvent(e: GameEvent) {
     if (e === "over") {
         record(g.score, g.n);
         showPause("over");
-        if (board.enabled) offerScore(g);
+        offerScore(g);
     }
 }
 
