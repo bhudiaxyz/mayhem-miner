@@ -14,7 +14,7 @@ This document covers how the game is built: module layout, the tile grid and cav
 8. [Game rules (`core/game.ts`)](#8-game-rules-coregamets)
 9. [Rendering (`render/view.ts`, `fx/effects.ts`)](#9-rendering-renderviewts-fxeffectsts)
 10. [UI, menus and progress](#10-ui-menus-and-progress)
-11. [Palette and themes (`core/palette.ts`)](#11-palette-and-themes-corepalettets)
+11. [Palette and themes (`render/palette.ts`)](#11-palette-and-themes-renderpalettets)
 12. [Quality tiers and performance](#12-quality-tiers-and-performance)
 13. [Input (`player/input.ts`)](#13-input-playerinputts)
 14. [Audio (`fx/audio.ts`)](#14-audio-fxaudiots)
@@ -59,7 +59,6 @@ src/
     game.ts             rules: cavern state, air, crystals, guardians, lives, score, phases (pure)
     difficulty.ts       the difficulty curve: bands of ten, every per-cavern knob (pure)
     physics.ts          miner movement: walk, jump table, fall, landing, overlap tests (pure)
-    palette.ts          every colour: a theme per cavern (+ seeded ones), sprite colours, UI colours
     random.ts           the shared seeded PRNG, mulberry32 (pure)
     save.ts             localStorage: best score, deepest cavern, per-cavern bests, mode, board name
   db/
@@ -72,10 +71,12 @@ src/
     input.ts            keyboard, touch buttons, gamepads → Input; control help text
   render/
     view.ts             three.js scene: voxel cavern, crystals, portal, lights, post-FX
-    characters.ts       voxel miner + guardians: part builder, joints, poses, helmet torch
+    voxel.ts            shared voxel builder (voxelFaces, voxelPart) + cavern-cell geometry and sizes
+    characters.ts       voxel miner + guardians: joints, poses, helmet torch
+    palette.ts          every colour: a theme per cavern (+ seeded ones), sprite colours, UI colours
     paint.ts            procedural canvas textures: rock tiles and the layered back wall
     preview.ts          animated turntable for How to play's carousels (one small renderer)
-    props.ts            shared prop geometry (crumbling ledge) + How to play obstacle dioramas
+    props.ts            shared prop models (portal, lever, spikes) + How to play obstacle dioramas
     tier.ts             GPU classification + per-tier quality table
   fx/
     effects.ts          pooled additive sparks, voxel pickup halos, ambient motes
@@ -83,6 +84,7 @@ src/
   ui/
     hud.ts              HUD writer (DOM writes only on change)
     menu.ts             main menu, sheets (cavern select, how to play), intro card, menu navigation
+    scores.ts           High scores / Hall of fame sheets and the game-over name prompt
 db/
   high_scores.sql       the mayhem_miner schema: high_scores table, grants and row-level security
 scripts/
@@ -306,7 +308,7 @@ Guardians keep moving in every phase, so the cavern stays alive behind dialogs. 
 
 ### 9.1 Scene and camera
 
-- Game pixels map to world units as `x / 8` and `16 − y / 8`: one cell is one unit, and y flips so up is up. Blocks are 1 × 1 × 1.2 deep (`DEPTH`), centred on z = 0.
+- Game pixels map to world units as `x / CELL` and `H − y / CELL` (`CELL` = 8, core/physics.ts): one cell is one unit, and y flips so up is up. Blocks are 1 × 1 × 1.2 deep (`DEPTH`, render/voxel.ts), centred on z = 0.
 - **Camera**: perspective, 30° FOV, fixed. `resize()` computes the distance that fits **(44 + 1) × (24 + 3.6)** units into the host element (the extra height is room for the HUD bars), whichever axis is tighter. It raises the camera by 6% of that distance and looks back down at the centre, so ledge tops read as surfaces. That tilt would lift the picture a few pixels, so it then projects the cavern's top and bottom edges (front and back faces) and applies a vertical view offset (`setViewOffset`, a pure 2D shift) that centres the cavern exactly in `#app`, in either orientation; `#app` itself is centred by mirrored gutters (§10.3). In play the camera **drifts** up to 0.4 × 0.25 units toward the miner (eased, off under `prefers-reduced-motion`), so the diorama shows its depth.
 - **Portrait follow**: when the whole cavern would draw under `FOLLOW_BELOW` (12) px a cell (portrait phones), `resize()` frames `FOLLOW_VIEW` (26) cells across instead and `sync()` pans camera and aim together after the miner, clamped to the cavern and snapped on a new cavern. Tablets and landscape show the whole cavern.
 - **Shake**: `shake(amount)` adds a decaying random offset to camera and aim for `SHAKE_TIME` (0.3 s): 0.35 units on a death, 0.06 when a ledge gives way. Off under `prefers-reduced-motion`.
@@ -319,7 +321,7 @@ Guardians keep moving in every phase, so the cavern stays alive behind dialogs. 
 
 `build(cavern, n)` disposes the previous cavern's group (geometries and materials) and creates:
 
-- **Rock, ledges, crumbling ledges, conveyors and doors** as one `InstancedMesh` each (slightly rounded cubes for `#` and `D`, 0.32-thick rounded slabs for ledges and belts, from `RoundedBoxGeometry`, so every edge catches a highlight), with a per-instance colour of the theme tint × a seeded ±10% jitter so no two blocks match. **Crumbling ledges look unsafe at a glance**: `crumbleGeometry()` (render/props.ts) breaks the slab into four uneven voxel chunks with gaps and a few crumbs hanging below, under a rubble texture of chips, cracks and pits.
+- **Rock, ledges, crumbling ledges, conveyors and doors** as one `InstancedMesh` each (slightly rounded cubes for `#` and `D`, 0.32-thick rounded slabs for ledges and belts, from `RoundedBoxGeometry`, so every edge catches a highlight), with a per-instance colour of the theme tint × a seeded ±10% jitter so no two blocks match. **Crumbling ledges look unsafe at a glance**: `crumbleGeometry()` (render/voxel.ts) breaks the slab into four uneven voxel chunks with gaps and a few crumbs hanging below, under a rubble texture of chips, cracks and pits.
 - **Edge strips**: a thin `InstancedMesh` of HDR bars along the front-top edge of every standable tile with air above, in the theme's glow colour. They outline every surface you can land on. Crumbling cells get their own **broken, dimmer strip** (three dashes at `CRUMBLE_STRIP` = 55%), posed with the cell's wear each frame, so it sinks with the ledge and vanishes with it (it used to be left floating).
 - **Spikes**: two cones per `^` cell, pointing down if they hang from something and up otherwise.
 - **Crystals** (octahedra), **levers** (base, arm, glowing knob), the **portal** (four frame bars around a core plane), and one **model per guardian** (§9.3).
@@ -331,7 +333,7 @@ Textures are 16 × 16 greyscale pixel-art tiles painted into canvases: the ledge
 
 ### 9.3 Models
 
-Every character lives in `render/characters.ts` and is **built from voxel cubes**: one voxel is 1/8 unit, so a 1 × 2 cell character is 8 × 16 voxels, the same grid as the game's pixels. Each body part is a list of boxes (later boxes paint details over earlier ones). `voxelFaces()` fills a grid from them and emits only the faces exposed to air, with a small per-voxel brightness jitter so the cubes read individually. Glowing voxels (eyes, lamp lens, antenna tips) go into a second, unlit HDR mesh, so a part is at most two draw calls. Parts hang from **joints** (hips, shoulders, neck, wing roots, rotor hub), and `pose(state)` only rotates or moves joints. The state is `{ dt, t, phase, mode, land }`: `phase` is the walk cycle driven by distance moved (so feet match the ground), `mode` is `idle | walk | rise | fall | flail`, and `land` is a landing squash (0–1, clamped). The view times it against `game.time`, which restarts at 0 on every cavern load and restart, so a landing remembered from before is dropped when the clock goes backwards. Without that, the next cavern drew a giant, flipped miner until its first landing. The miner eases toward each mode's target pose by `dt`, so transitions blend instead of snapping, and everything freezes while paused (`dt` = 0).
+Every character lives in `render/characters.ts` and is **built from voxel cubes** with the shared builder in `render/voxel.ts`: one voxel is 1/8 unit, so a 1 × 2 cell character is 8 × 16 voxels, the same grid as the game's pixels. Each body part is a list of boxes (later boxes paint details over earlier ones). `voxelFaces()` fills a grid from them and emits only the faces exposed to air, with a small per-voxel brightness jitter so the cubes read individually. Glowing voxels (eyes, lamp lens, antenna tips) go into a second, unlit HDR mesh, so a part is at most two draw calls. Parts hang from **joints** (hips, shoulders, neck, wing roots, rotor hub), and `pose(state)` only rotates or moves joints. The state is `{ dt, t, phase, mode, land }`: `phase` is the walk cycle driven by distance moved (so feet match the ground), `mode` is `idle | walk | rise | fall | flail`, and `land` is a landing squash (0–1, clamped). The view times it against `game.time`, which restarts at 0 on every cavern load and restart, so a landing remembered from before is dropped when the clock goes backwards. Without that, the next cavern drew a giant, flipped miner until its first landing. The miner eases toward each mode's target pose by `dt`, so transitions blend instead of snapping, and everything freezes while paused (`dt` = 0).
 
 All characters face +x with their feet at the origin. The miner, guardians and crystals are drawn at **`SPRITE` = 75%** of their size, scaled from the feet, so they sit comfortably inside their 1 × 2 cell box. Movement still uses the full 8 × 16 px box against rock (so cavern clearances, and the solver's proofs, are unchanged), but every _touch_ test (spikes, guardians, crystals, levers, the portal) uses the shrunken box: `HIT_TOP` (4 px) trims the top of the miner's, and the guardian box starts 5 px down, so what you see touching is what kills.
 
@@ -399,7 +401,7 @@ Plain DOM over the canvas, styled by `styles.css`. Everything is ordinary button
 
 One JSON record in `localStorage['mm-save']`: `best`, `reached` (the deepest cavern index), `seenHelp`, `relaxed` (the mode), `clears` (per cavern: fastest clear and most air left, Classic only, so bests stay comparable; a new best time shows a message), `name` (the name last signed on a table) and `scores` (this device's High scores, §10.2a). Loading merges over defaults, so new fields never break an old save, and every read and write is try/caught (private mode, quota). Progress is recorded on each cavern load, on completion and at game over. Mute lives separately in `localStorage['mm-muted']`.
 
-### 10.2a High scores and Hall of Fame (`core/save.ts`, `db/scores.ts`, `db/high_scores.sql`)
+### 10.2a High scores and Hall of Fame (`ui/scores.ts`, `core/save.ts`, `db/scores.ts`, `db/high_scores.sql`)
 
 Two top-ten tables, after bedrock-dash:
 
@@ -428,7 +430,7 @@ Button size is `--btn`: `clamp(60px, 11vmax, 96px)` in portrait and `clamp(56px,
 
 `role="dialog"`, `aria-modal`, `aria-labelledby`, `aria-live` regions for the HUD message and intro, labelled touch buttons, focus moved into each dialog, visible focus outlines, and `prefers-reduced-motion` stops the copper-bar animation, the air blink and the intro slide.
 
-## 11. Palette and themes (`core/palette.ts`)
+## 11. Palette and themes (`render/palette.ts`)
 
 All colours live here; the only exceptions are the pre-JS splash background in `index.html` and the icon SVG.
 
@@ -562,46 +564,46 @@ npm run preview    # serve dist/ (then: python scripts/smoke.py)
 
 ## 18. Tuning reference
 
-| Constant                     | Where                  | Value                              | Effect                                     |
-| ---------------------------- | ---------------------- | ---------------------------------- | ------------------------------------------ |
-| `TICK`                       | `core/physics.ts`      | 1/40 s                             | simulation rate                            |
-| walk speed                   | `stepBody`             | 1 px/tick (5 cells/s)              | also conveyor speed                        |
-| `JUMP`                       | `core/physics.ts`      | 26 ticks, 32 px high               | jump height, length and timing             |
-| `FALL_SPEED`                 | `core/physics.ts`      | 4 px/tick                          | straight fall speed                        |
-| `FALL_LIMIT`                 | `core/physics.ts`      | 88 px (11 cells)                   | longest survivable fall, from the apex     |
-| `SETTLE_MS`, `IDLE_AFTER`    | `main.ts`              | 1.5 s; 8 s                         | idle: stop after stillness; menu throttle  |
-| `idleFps`                    | `render/tier.ts`       | 0 / 30 / 24 / 20                   | untouched menu frame rate, per tier        |
-| `COYOTE`                     | `core/physics.ts`      | 3 ticks (75 ms)                    | late-jump grace after walking off an edge  |
-| `RELAXED_AIR`, `_SPEED`      | `core/game.ts`         | 1.5 × air, 0.8 × speed             | Relaxed mode                               |
-| `FOLLOW_BELOW`, `FOLLOW_VIEW` | `render/view.ts`      | 12 px a cell; 26 cells across      | portrait follow camera                     |
-| `SHAKE_TIME`, `SPARKLE_EVERY` | `render/view.ts`      | 0.3 s; 1.6 s                       | camera shake; crystal glints               |
-| `CRUMBLE_TICKS`              | `core/game.ts`         | 28 ticks (0.7 s)                   | how long a crumbling cell holds you        |
-| `guardianSpeed`              | `core/difficulty.ts`   | 0.5 → 1.15 (bands of 10, to 100)   | guardian px/tick                           |
-| air                          | `parse`, `difficulty`  | (75 − n) × 1.35 (+15); 89 → 54 s   | hand-built; generated                      |
-| `BAND` / `MAX_DIFFICULTY_AT` | `core/difficulty.ts`   | 10 / 100                           | caverns per band; where the curve tops out |
-| `SPRINT`                     | `core/difficulty.ts`   | 1.5                                | sprinter speed multiplier (from 41)        |
-| `CRYSTAL_POINTS`             | `core/game.ts`         | 100                                | per crystal                                |
-| `AIR_POINTS`                 | `core/game.ts`         | 20                                 | per second of air left                     |
-| `EXTRA_LIFE`                 | `core/game.ts`         | 10,000                             | points per extra life                      |
-| `START_LIVES`                | `core/game.ts`         | 3                                  | lives per run                              |
-| `DEAD_PAUSE`                 | `core/game.ts`         | 1.6 s                              | before the cavern restarts                 |
-| `TUMBLE`                     | `render/view.ts`       | 0.8 s                              | death tumble before the miner vanishes     |
-| jump buffer                  | `player/input.ts`      | 100 ms                             | early jump taps still count on landing     |
-| `TIERS`, `STEPS`             | `world/generate.ts`    | rows 16, 9; steps 20, 13, 6        | generated tiers (headroom apart) and steps |
-| `HEADROOM`                   | `world/caverns.ts`     | 6 rows                             | clear rows kept above a walker's patrol    |
-| `ATTRACT_SECONDS`            | `main.ts`              | 6 s                                | title-screen cavern cycle                  |
-| bloom                        | `render/view.ts`       | `BLOOM_STRENGTH` 0.45 / 0.4 / 0.85 | strength / radius / threshold              |
-| `EDGE_GLOW`                  | `render/view.ts`       | 1.05                               | ledge edge strip HDR strength              |
-| `CRYSTAL_GLOW`               | `render/view.ts`       | 2.4 × 0.85                         | crystal HDR strength                       |
-| `MINER_GLOW`                 | `render/view.ts`       | 0.75                               | warm halo light around the miner           |
-| `TORCH_GLOW`                 | `render/characters.ts` | 1                                  | helmet torch: spotlight, beam and lens     |
-| `BACKDROP_BRIGHTNESS`        | `render/view.ts`       | 0.45                               | back wall brightness                       |
-| `BACKDROP_GLOW`              | `render/view.ts`       | 0.35                               | glowworms / veins on the back wall         |
-| `BACKDROP_DETAIL`            | `render/paint.ts`      | 0.45                               | strength of back-wall rock and features    |
-| `BACKDROP_SATURATION`        | `render/paint.ts`      | 0.65                               | back-wall gradient saturation              |
-| `FOV`                        | `render/view.ts`       | 30°                                | camera field of view                       |
-| `SPRITE`                     | `render/view.ts`       | 0.75                               | drawn size of miner, guardians, crystals   |
-| `HIT_TOP`                    | `core/physics.ts`      | 4 px                               | touch hitbox trimmed to match the sprites  |
+| Constant                      | Where                  | Value                              | Effect                                     |
+| ----------------------------- | ---------------------- | ---------------------------------- | ------------------------------------------ |
+| `TICK`                        | `core/physics.ts`      | 1/40 s                             | simulation rate                            |
+| walk speed                    | `stepBody`             | 1 px/tick (5 cells/s)              | also conveyor speed                        |
+| `JUMP`                        | `core/physics.ts`      | 26 ticks, 32 px high               | jump height, length and timing             |
+| `FALL_SPEED`                  | `core/physics.ts`      | 4 px/tick                          | straight fall speed                        |
+| `FALL_LIMIT`                  | `core/physics.ts`      | 88 px (11 cells)                   | longest survivable fall, from the apex     |
+| `SETTLE_MS`, `IDLE_AFTER`     | `main.ts`              | 1.5 s; 8 s                         | idle: stop after stillness; menu throttle  |
+| `idleFps`                     | `render/tier.ts`       | 0 / 30 / 24 / 20                   | untouched menu frame rate, per tier        |
+| `COYOTE`                      | `core/physics.ts`      | 3 ticks (75 ms)                    | late-jump grace after walking off an edge  |
+| `RELAXED_AIR`, `_SPEED`       | `core/game.ts`         | 1.5 × air, 0.8 × speed             | Relaxed mode                               |
+| `FOLLOW_BELOW`, `FOLLOW_VIEW` | `render/view.ts`       | 12 px a cell; 26 cells across      | portrait follow camera                     |
+| `SHAKE_TIME`, `SPARKLE_EVERY` | `render/view.ts`       | 0.3 s; 1.6 s                       | camera shake; crystal glints               |
+| `CRUMBLE_TICKS`               | `core/game.ts`         | 28 ticks (0.7 s)                   | how long a crumbling cell holds you        |
+| `guardianSpeed`               | `core/difficulty.ts`   | 0.5 → 1.15 (bands of 10, to 100)   | guardian px/tick                           |
+| air                           | `parse`, `difficulty`  | (75 − n) × 1.35 (+15); 89 → 54 s   | hand-built; generated                      |
+| `BAND` / `MAX_DIFFICULTY_AT`  | `core/difficulty.ts`   | 10 / 100                           | caverns per band; where the curve tops out |
+| `SPRINT`                      | `core/difficulty.ts`   | 1.5                                | sprinter speed multiplier (from 41)        |
+| `CRYSTAL_POINTS`              | `core/game.ts`         | 100                                | per crystal                                |
+| `AIR_POINTS`                  | `core/game.ts`         | 20                                 | per second of air left                     |
+| `EXTRA_LIFE`                  | `core/game.ts`         | 10,000                             | points per extra life                      |
+| `START_LIVES`                 | `core/game.ts`         | 3                                  | lives per run                              |
+| `DEAD_PAUSE`                  | `core/game.ts`         | 1.6 s                              | before the cavern restarts                 |
+| `TUMBLE`                      | `render/view.ts`       | 0.8 s                              | death tumble before the miner vanishes     |
+| jump buffer                   | `player/input.ts`      | 100 ms                             | early jump taps still count on landing     |
+| `TIERS`, `STEPS`              | `world/generate.ts`    | rows 16, 9; steps 20, 13, 6        | generated tiers (headroom apart) and steps |
+| `HEADROOM`                    | `world/caverns.ts`     | 6 rows                             | clear rows kept above a walker's patrol    |
+| `ATTRACT_SECONDS`             | `main.ts`              | 6 s                                | title-screen cavern cycle                  |
+| bloom                         | `render/view.ts`       | `BLOOM_STRENGTH` 0.45 / 0.4 / 0.85 | strength / radius / threshold              |
+| `EDGE_GLOW`                   | `render/voxel.ts`      | 1.05                               | ledge edge strip HDR strength              |
+| `CRYSTAL_GLOW`                | `render/view.ts`       | 2.4 × 0.85                         | crystal HDR strength                       |
+| `MINER_GLOW`                  | `render/view.ts`       | 0.75                               | warm halo light around the miner           |
+| `TORCH_GLOW`                  | `render/characters.ts` | 1                                  | helmet torch: spotlight, beam and lens     |
+| `BACKDROP_BRIGHTNESS`         | `render/view.ts`       | 0.45                               | back wall brightness                       |
+| `BACKDROP_GLOW`               | `render/view.ts`       | 0.35                               | glowworms / veins on the back wall         |
+| `BACKDROP_DETAIL`             | `render/paint.ts`      | 0.45                               | strength of back-wall rock and features    |
+| `BACKDROP_SATURATION`         | `render/paint.ts`      | 0.65                               | back-wall gradient saturation              |
+| `FOV`                         | `render/view.ts`       | 30°                                | camera field of view                       |
+| `SPRITE`                      | `render/view.ts`       | 0.75                               | drawn size of miner, guardians, crystals   |
+| `HIT_TOP`                     | `core/physics.ts`      | 4 px                               | touch hitbox trimmed to match the sprites  |
 
 ## 19. Known limits and extension points
 

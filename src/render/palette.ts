@@ -26,7 +26,7 @@
  * See also: render/view.ts, styles.css; CONTRIBUTING.md "11. Palette and themes".
  */
 import * as THREE from "three";
-import { rng } from "./random";
+import { rng } from "../core/random";
 
 export type RockStyle = "mottled" | "strata" | "fractured" | "cobble" | "crystal";
 export type BackStyle = "bars" | "strata" | "cave" | "stars" | "roots" | "veins";
@@ -482,6 +482,9 @@ export const COLORS = {
     door: 0x8a5a2a,
     doorGlow: 0xffa040,
     portalClosed: 0x3a3a4a,
+    /** The portal's core while it is still dark. */
+    portalCore: 0x0a0810,
+    leverBase: 0x404050,
     guardianEye: 0xff3a5a,
     crystalCycle: [0x66f0ff, 0xff6ad0, 0xffe066, 0x7aff8a, 0xffffff],
     ui: {

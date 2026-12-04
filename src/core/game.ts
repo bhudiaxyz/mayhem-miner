@@ -36,6 +36,7 @@ import { difficulty } from "./difficulty";
 import { cavernFor } from "../world/generate";
 import { W, type Cavern, type Guardian } from "../world/caverns";
 import {
+    CELL,
     HIT_TOP,
     TICK,
     footing,
@@ -131,8 +132,8 @@ export class Game {
         this.got = this.cavern.crystals.map(() => false);
         this.guardians = this.cavern.guardians.map((g) => ({ ...g, px: g.x, py: g.y }));
         const s = this.cavern.start;
-        const x = s.c * 8,
-            y = (s.r - 1) * 8;
+        const x = s.c * CELL,
+            y = (s.r - 1) * CELL;
         this.miner = { x, y, px: x, py: y, mode: "ground", t: 0, dir: 0, apex: y, face: 1, walk: 0 };
         this.doorsOpen = false;
         this.air = this.airMax = Math.round(this.cavern.air * (this.relaxed ? RELAXED_AIR : 1));

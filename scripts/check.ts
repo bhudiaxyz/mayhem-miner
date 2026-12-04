@@ -35,7 +35,7 @@ import { Game, RELAXED_AIR } from "../src/core/game";
 import { scoreboard } from "../src/db/scores";
 import { addLocalScore, LOCAL_MAX, localQualifies, save } from "../src/core/save";
 import { COYOTE, JUMP, JUMP_RISE, stepBody, type Body } from "../src/core/physics";
-import { voxelFaces } from "../src/render/characters";
+import { voxelFaces } from "../src/render/voxel";
 import { classifyGpu, Governor, type Tier } from "../src/render/tier";
 import { difficulty, MAX_DIFFICULTY_AT, type Difficulty } from "../src/core/difficulty";
 

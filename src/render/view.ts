@@ -28,14 +28,14 @@
  *   main.ts: const view = new View(app, TIER_SETTINGS[tier]); view.sync(game, dt) each frame.
  *
  * Highlights
- *   - Game px → world: x / 8 and 16 − y / 8 (y flips: the game counts rows downward).
+ *   - Game px → world: x / CELL and H − y / CELL (y flips: the game counts rows downward).
  *   - Neon materials use toneMapped: false with HDR colours, so they alone cross the bloom
  *     threshold: crystals, edge strips, the open portal, lamp, guardian eyes, sparks.
  *   - Textures are painted at runtime into tiny canvases with nearest filtering: no image files.
  *   - A restart (death) keeps the same cavern object, so nothing is rebuilt; per-frame state
  *     (wear, doors, crystals) is all read from the Game.
  *
- * See also: core/game.ts, core/palette.ts, fx/effects.ts, render/tier.ts; CONTRIBUTING.md "9. Rendering".
+ * See also: core/game.ts, render/palette.ts, fx/effects.ts, render/tier.ts; CONTRIBUTING.md "9. Rendering".
  */
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
@@ -43,19 +43,40 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
-import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { CRUMBLE_TICKS, DEAD_PAUSE, type Game } from "../core/game";
-import { FALL_LIMIT, JUMP, TICK } from "../core/physics";
-import { COLORS, hdr, themeFor, type Theme } from "../core/palette";
+import { CELL, FALL_LIMIT, JUMP, TICK } from "../core/physics";
+import { COLORS, hdr, themeFor, type Theme } from "./palette";
 import { rng } from "../core/random";
 import { H, W, type Cavern, type Guardian } from "../world/caverns";
 import { Effects } from "../fx/effects";
 import type { TierSettings } from "./tier";
 import { backdropTextures, rockTexture, seedOf, silhouetteTexture, tileTextures } from "./paint";
-import { crumbleGeometry, crumbleStripGeometry } from "./props";
+import {
+    BELT_SCROLL,
+    CRYSTAL_STRETCH,
+    LEVER_ANGLE,
+    leverModel,
+    portalModel,
+    spikeGeometry,
+    spikeMaterial,
+} from "./props";
+import {
+    blockGeometry,
+    crumbleGeometry,
+    crumbleStripGeometry,
+    CRUMBLE_SHAKE,
+    CRUMBLE_SINK,
+    CRUMBLE_STRIP,
+    CRUMBLE_THIN,
+    DEPTH,
+    EDGE_GLOW,
+    edgeStripGeometry,
+    SLAB,
+    slabGeometry,
+    STRIP_Z,
+} from "./voxel";
 import { guardianModel, minerModel, TORCH_GLOW, type Character, type Miner, type Mode } from "./characters";
 
-const DEPTH = 1.2; // block depth (z)
 /** Miner, guardians and crystals are drawn at 75% of their 1 × 2 cell box, from the feet. */
 const SPRITE = 0.75;
 const FOV = 30;
@@ -87,10 +108,6 @@ const BACKDROP_BRIGHTNESS = 0.45;
 const BACKDROP_GLOW = 0.35;
 /** Bloom strength (all glows). Kept modest so the level reads clearly, not hazily. */
 const BLOOM_STRENGTH = 0.45;
-/** HDR strength of the thin glowing strip along every ledge top (1 = just under bloom). */
-const EDGE_GLOW = 1.05;
-/** Crumbling ledges' broken strip, as a fraction of EDGE_GLOW: dimmer, so it reads as unsafe. */
-const CRUMBLE_STRIP = 0.55;
 /** HDR strength of the floating crystals (bloom picks up anything above 1). */
 const CRYSTAL_GLOW = 2.4 * 0.85;
 /** Seconds a landing squash takes to spring back. */
@@ -135,6 +152,7 @@ export class View {
     private crumbleStrips!: THREE.InstancedMesh;
     private doors!: THREE.Group;
     private crystals: THREE.Mesh[] = [];
+    /** Lever arms (tilted ±LEVER_ANGLE). */
     private levers: THREE.Group[] = [];
     private portal!: { group: THREE.Group; frame: THREE.MeshBasicMaterial; core: THREE.MeshBasicMaterial };
     private guardians: (Character & { dist: number; last: number })[] = [];
@@ -369,7 +387,7 @@ export class View {
 
     /** Client (CSS px) position of a game-pixel point, as last drawn (the iris centre). */
     toScreen(px: number, py: number) {
-        const v = new THREE.Vector3(px / 8, H - py / 8, 0).project(this.camera);
+        const v = new THREE.Vector3(px / CELL, H - py / CELL, 0).project(this.camera);
         const r = this.renderer.domElement.getBoundingClientRect();
         return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
     }
@@ -382,12 +400,12 @@ export class View {
     }
 
     burst(px: number, py: number, color: number, n: number, speed = 4, gravity?: number) {
-        this.effects.burst(px / 8, H - py / 8, hdr(color, 2.2), n, speed, gravity);
+        this.effects.burst(px / CELL, H - py / CELL, hdr(color, 2.2), n, speed, gravity);
     }
 
     /** A blocky voxel halo and light flash at a game-pixel position (crystal pickups). */
     halo(px: number, py: number, color: number) {
-        this.effects.halo(px / 8, H - py / 8, hdr(color, 2.4));
+        this.effects.halo(px / CELL, H - py / CELL, hdr(color, 2.4));
     }
 
     sync(g: Game, dt: number) {
@@ -400,16 +418,18 @@ export class View {
             const c = i % W,
                 r = Math.floor(i / W);
             const w = g.tiles[i] === "~" ? g.wear[i] / CRUMBLE_TICKS : 1;
-            const s = w >= 1 ? 0 : 1 - 0.8 * w;
-            const shake = w > 0 && w < 1 ? (Math.random() - 0.5) * 0.06 : 0;
+            const s = w >= 1 ? 0 : 1 - CRUMBLE_THIN * w;
+            const shake = w > 0 && w < 1 ? (Math.random() - 0.5) * CRUMBLE_SHAKE : 0;
             // Gone: collapse to a point. A flat (1, 0, 1) slab still rasterises its top face, and its
             // zero-length normals turn NaN on mobile GPUs, which bloom smears over the whole frame.
-            this.m4.makeScale(s ? 1 : 0, s, s ? 1 : 0).setPosition(c + 0.5 + shake, H - r - 0.16 - w * 0.25, 0);
+            this.m4
+                .makeScale(s ? 1 : 0, s, s ? 1 : 0)
+                .setPosition(c + 0.5 + shake, H - r - SLAB / 2 - w * CRUMBLE_SINK, 0);
             this.crumble.setMatrixAt(k, this.m4);
             // Its glow strip rides the top of the sinking slab and goes with it.
             this.m4
                 .makeScale(s ? 1 : 0, s ? 1 : 0, s ? 1 : 0)
-                .setPosition(c + 0.5 + shake, H - r + 0.01 - w * 0.25 - 0.32 * (1 - s) * 0.5, DEPTH / 2 + 0.02);
+                .setPosition(c + 0.5 + shake, H - r + 0.01 - w * CRUMBLE_SINK - (SLAB / 2) * (1 - s), STRIP_Z);
             this.crumbleStrips.setMatrixAt(k, this.m4);
         });
         if (this.crumbleCells.length) {
@@ -417,7 +437,7 @@ export class View {
             this.crumbleStrips.instanceMatrix.needsUpdate = true;
         }
         this.doors.visible = !g.doorsOpen;
-        for (const b of this.belts) b.offset.x -= (b.userData.dir as number) * dt * 1.2;
+        for (const b of this.belts) b.offset.x -= (b.userData.dir as number) * dt * BELT_SCROLL;
 
         this.crystals.forEach((m, i) => {
             m.visible = !g.got[i];
@@ -444,16 +464,17 @@ export class View {
             mat.color.copy(hdr(cyc[(Math.floor(t * 8) + i) % cyc.length], CRYSTAL_GLOW));
             mat.emissive.copy(mat.color).multiplyScalar(0.8);
         });
-        for (const l of this.levers) l.children[1].rotation.z = g.doorsOpen ? -0.6 : 0.6;
+        for (const arm of this.levers) arm.rotation.z = g.doorsOpen ? -LEVER_ANGLE : LEVER_ANGLE;
         const p = this.portal;
         if (g.open) {
             const k = 0.5 + 0.5 * Math.sin(t * 10);
             p.frame.color.copy(hdr(this.theme.glow, 1.6 + k));
-            p.core.color.copy(hdr(COLORS.crystalCycle[Math.floor(t * 6) % 5], 0.6 + 0.8 * k));
+            const cyc = COLORS.crystalCycle;
+            p.core.color.copy(hdr(cyc[Math.floor(t * 6) % cyc.length], 0.6 + 0.8 * k));
             this.portalLight.intensity = 5 + 3 * k;
         } else {
             p.frame.color.setHex(COLORS.portalClosed);
-            p.core.color.setHex(0x0a0810);
+            p.core.color.setHex(COLORS.portalCore);
             this.portalLight.intensity = 0;
         }
 
@@ -463,15 +484,15 @@ export class View {
             const v = this.guardians[i];
             const x = lerp(gd.px, gd.x, a),
                 y = lerp(gd.py, gd.y, a);
-            v.group.position.set(x / 8 + 0.5, H - y / 8 - 2, 0);
+            v.group.position.set(x / CELL + 0.5, H - y / CELL - 2, 0);
             if (gd.kind !== "lift") v.group.rotation.y += ((gd.dir > 0 ? FACE_R : FACE_L) - v.group.rotation.y) * turn;
             const p = gd.kind === "lift" ? y : x;
             v.dist += Math.abs(p - v.last);
             v.last = p;
             // A lift's anchor is the top of its range (a spider's silk runs up to it).
-            const reach = gd.kind === "lift" ? (y - gd.min) / 8 / SPRITE + 2 / SPRITE : 0;
+            const reach = gd.kind === "lift" ? (y - gd.min) / CELL / SPRITE + 2 / SPRITE : 0;
             v.pose({ dt, t, phase: v.dist * STRIDE, mode: "walk", land: 0, reach });
-            this.placeBlob(this.guardianBlobs[i], g.tiles, x / 8 + 0.5, H - y / 8 - 2);
+            this.placeBlob(this.guardianBlobs[i], g.tiles, x / CELL + 0.5, H - y / CELL - 2);
         });
 
         const m = g.miner;
@@ -486,8 +507,8 @@ export class View {
         let x = W / 2,
             y = H / 2;
         if (show) {
-            x = lerp(m.px, m.x, a) / 8 + 0.5;
-            y = H - lerp(m.py, m.y, a) / 8 - 2;
+            x = lerp(m.px, m.x, a) / CELL + 0.5;
+            y = H - lerp(m.py, m.y, a) / CELL - 2;
             let s = g.phase === "complete" ? Math.max(0.05, g.air / g.airMax) : 1;
             mg.rotation.y += ((m.face > 0 ? FACE_R : FACE_L) - mg.rotation.y) * turn;
             mg.rotation.z = 0;
@@ -649,9 +670,9 @@ export class View {
             this.level.add(shadows(mesh));
             return mesh;
         };
-        // Slightly rounded blocks catch a highlight on every edge; each texture doubles as its bump map.
-        const cube = new RoundedBoxGeometry(1, 1, DEPTH, 2, 0.05);
-        const slab = new RoundedBoxGeometry(1, 0.32, DEPTH, 2, 0.04);
+        // Each texture doubles as its bump map.
+        const cube = blockGeometry();
+        const slab = slabGeometry();
         blocks(
             cells("#"),
             cube,
@@ -668,7 +689,7 @@ export class View {
             cells("="),
             slab,
             new THREE.MeshStandardMaterial({ map: this.tex.ledge, bumpMap: this.tex.ledge, roughness: 0.8 }),
-            0.16,
+            SLAB / 2,
             th.ledge
         );
         this.crumbleCells = cells("~");
@@ -681,7 +702,7 @@ export class View {
                 bumpScale: 2,
                 roughness: 1,
             }),
-            0.16,
+            SLAB / 2,
             th.crumble
         );
         for (const [ch, dir] of [
@@ -696,7 +717,7 @@ export class View {
                 cells(ch),
                 slab.clone(),
                 new THREE.MeshStandardMaterial({ map, bumpMap: map, roughness: 0.5, metalness: 0.3 }),
-                0.16,
+                SLAB / 2,
                 th.belt
             );
         }
@@ -722,13 +743,13 @@ export class View {
         for (let i = 0; i < tiles.length; i++)
             if ("#=<>".includes(tiles[i]) && !"#D".includes(at(i % W, Math.floor(i / W) - 1)) && i >= W) tops.push(i);
         const strips = new THREE.InstancedMesh(
-            new THREE.BoxGeometry(1.02, 0.05, 0.05),
+            edgeStripGeometry(),
             new THREE.MeshBasicMaterial({ color: hdr(th.glow, EDGE_GLOW), toneMapped: false }),
             Math.max(1, tops.length)
         );
         strips.count = tops.length;
         tops.forEach((i, k) => {
-            this.m4.makeTranslation((i % W) + 0.5, H - Math.floor(i / W) + 0.01, DEPTH / 2 + 0.02);
+            this.m4.makeTranslation((i % W) + 0.5, H - Math.floor(i / W) + 0.01, STRIP_Z);
             strips.setMatrixAt(k, this.m4);
         });
         // Crumbling ledges: a dimmer, broken strip (one per crumble cell, posed with its wear in sync).
@@ -743,18 +764,7 @@ export class View {
 
         // Spikes: two cones per cell, pointing away from whatever they grow on.
         const spikes = cells("^");
-        const cone = new THREE.ConeGeometry(0.2, 0.72, 5);
-        const spikeMesh = new THREE.InstancedMesh(
-            cone,
-            new THREE.MeshStandardMaterial({
-                color: COLORS.spike,
-                metalness: 0.6,
-                roughness: 0.3,
-                emissive: COLORS.spikeTip,
-                emissiveIntensity: 0.35,
-            }),
-            Math.max(1, spikes.length * 2)
-        );
+        const spikeMesh = new THREE.InstancedMesh(spikeGeometry(), spikeMaterial(), Math.max(1, spikes.length * 2));
         spikeMesh.count = spikes.length * 2;
         const q = new THREE.Quaternion();
         spikes.forEach((i, k) => {
@@ -784,7 +794,7 @@ export class View {
                     toneMapped: false,
                 })
             );
-            m.scale.y = 1.35;
+            m.scale.y = CRYSTAL_STRETCH;
             m.userData.y = H - r - 0.5;
             m.position.set(c + 0.5, m.userData.y, 0);
             this.level.add(m);
@@ -792,46 +802,15 @@ export class View {
         });
 
         this.levers = cv.levers.map(([c, r]) => {
-            const g = new THREE.Group();
-            const base = new THREE.Mesh(
-                new THREE.BoxGeometry(0.5, 0.15, 0.4),
-                new THREE.MeshStandardMaterial({ color: 0x404050 })
-            );
-            const arm = new THREE.Group();
-            const stick = new THREE.Mesh(
-                new THREE.BoxGeometry(0.08, 0.6, 0.08),
-                new THREE.MeshStandardMaterial({ color: COLORS.lever, metalness: 0.7, roughness: 0.3 })
-            );
-            stick.position.y = 0.3;
-            const knob = new THREE.Mesh(
-                new THREE.SphereGeometry(0.1, 8, 6),
-                new THREE.MeshBasicMaterial({ color: hdr(COLORS.leverOn, 1.6), toneMapped: false })
-            );
-            knob.position.y = 0.62;
-            arm.add(stick, knob);
-            g.add(base, arm);
-            g.position.set(c + 0.5, H - r - 0.92, 0);
-            this.level.add(g);
-            return g;
+            const { group, arm } = leverModel();
+            group.position.set(c + 0.5, H - r - 0.92, 0);
+            this.level.add(group);
+            return arm;
         });
 
-        // Portal: a 2 × 2 frame around a glowing core.
-        const pg = new THREE.Group();
-        const frame = new THREE.MeshBasicMaterial({ toneMapped: false });
-        const core = new THREE.MeshBasicMaterial({ toneMapped: false, transparent: true, opacity: 0.9 });
-        for (const [x, y, w, h] of [
-            [0, 0.92, 2, 0.16],
-            [0, -0.92, 2, 0.16],
-            [-0.92, 0, 0.16, 2],
-            [0.92, 0, 0.16, 2],
-        ])
-            pg.add(box(w, h, 0.3, frame, x, y, 0));
-        const inner = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.7), core);
-        inner.position.z = -0.05;
-        pg.add(inner);
-        pg.position.set(cv.portal.c + 1, H - cv.portal.r - 1, 0);
-        this.level.add(pg);
-        this.portal = { group: pg, frame, core };
+        this.portal = portalModel();
+        this.portal.group.position.set(cv.portal.c + 1, H - cv.portal.r - 1, 0);
+        this.level.add(this.portal.group);
         this.portalLight.color.setHex(th.glow);
         this.portalLight.position.set(cv.portal.c + 1, H - cv.portal.r - 1, 1.2);
 
@@ -885,14 +864,14 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 function patrolZone(gd: Guardian, col: THREE.Color) {
     const lift = gd.kind === "lift";
     const x0 = lift ? gd.x : gd.min,
-        x1 = lift ? gd.x + 8 : gd.max + 8;
+        x1 = (lift ? gd.x : gd.max) + CELL;
     const y0 = lift ? gd.min : gd.y,
-        y1 = lift ? gd.max + 16 : gd.y + 16;
+        y1 = (lift ? gd.max : gd.y) + 2 * CELL;
     const m = new THREE.Mesh(
-        new THREE.PlaneGeometry((x1 - x0) / 8, (y1 - y0) / 8),
+        new THREE.PlaneGeometry((x1 - x0) / CELL, (y1 - y0) / CELL),
         new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.07, depthWrite: false })
     );
-    m.position.set((x0 + x1) / 16, H - (y0 + y1) / 16, -DEPTH / 2 - 0.01);
+    m.position.set((x0 + x1) / 2 / CELL, H - (y0 + y1) / 2 / CELL, -DEPTH / 2 - 0.01);
     return m;
 }
 
@@ -918,11 +897,4 @@ function blobTexture() {
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     return t;
-}
-
-// Plain box mesh, for the portal frame.
-function box(w: number, h: number, d: number, mat: THREE.Material, x = 0, y = 0, z = 0) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-    m.position.set(x, y, z);
-    return m;
 }

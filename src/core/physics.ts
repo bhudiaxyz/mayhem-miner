@@ -29,6 +29,7 @@
  */
 import { SOLID, SUPPORT, W, H } from "../world/caverns";
 
+/** Game px per cell (one world unit in render/). The overlap tests' >> 3 and & 7 assume 8. */
 export const CELL = 8;
 /** Simulation tick in seconds (40 Hz). */
 export const TICK = 1 / 40;

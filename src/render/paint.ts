@@ -25,11 +25,11 @@
  *   render/view.ts build(): rock = rockTexture(th.rockStyle, seed); back wall material uses
  *   backdropTextures(th, seed). View disposes them when the cavern changes.
  *
- * See also: core/palette.ts (Theme), render/view.ts; CONTRIBUTING.md "11. Palette and themes".
+ * See also: render/palette.ts (Theme), render/view.ts; CONTRIBUTING.md "11. Palette and themes".
  */
 import * as THREE from "three";
 import { rng } from "../core/random";
-import { WALL_STYLES, type RockStyle, type Theme } from "../core/palette";
+import { WALL_STYLES, type RockStyle, type Theme } from "./palette";
 
 type Ctx = CanvasRenderingContext2D;
 

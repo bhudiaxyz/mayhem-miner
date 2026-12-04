@@ -26,7 +26,7 @@
  * See also: render/view.ts (owner), main.ts (event → burst); CONTRIBUTING.md "9. Rendering".
  */
 import * as THREE from "three";
-import type { MoteKind } from "../core/palette";
+import type { MoteKind } from "../render/palette";
 import { H, W } from "../world/caverns";
 
 /** Per mote kind: speed range (world units/s, + is up), sideways wobble, brightness. */
